@@ -67,4 +67,6 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release upload "${{ inputs.tag }}" "SimNdeso-${{ inputs.tag#v }}-${{ matrix.rid }}.dmg" --clobber
+          TAG="${{ inputs.tag }}"
+          VER="${TAG#v}"
+          gh release upload "$TAG" "SimNdeso-${VER}-${{ matrix.rid }}.dmg" --clobber
