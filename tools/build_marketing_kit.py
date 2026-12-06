@@ -150,7 +150,7 @@ def build_instagram_square():
     paste_circular_crest(canvas, 44, 34, 88)
     d.text((152, 34), "INDONESIAN 2D ISOMETRIC CITY BUILDER", font=f_mono(15), fill=BRASS_BRIGHT)
     d.text((150, 54), "SIM NDESO", font=f_display(54), fill=LONTAR)
-    draw_pill(d, 790, 52, "v1.2.0 ANIMATED HD", f_mono(15), (*BRASS, 255), (*BRASS_BRIGHT, 255), TEAK_VOID, 16, 10)
+    draw_pill(d, 790, 52, "v1.2.1 ANIMATED HD", f_mono(15), (*BRASS, 255), (*BRASS_BRIGHT, 255), TEAK_VOID, 16, 10)
 
     # Split callouts (clean typographic markers, zero missing emoji boxes)
     draw_pill(d, 44, 792, "SIANG · SAWAH, WARUNG & PILKADES", f_mono(14), (*TEAK_OUTER, 235), (*BRASS, 220), BRASS_BRIGHT, 16, 9)
@@ -197,7 +197,7 @@ def build_vertical_story():
     d.text((88, 1642), "• Malam Jumat Kliwon: Pocong, Kuntilanak & UFO!", font=f_body(22), fill=JADE)
     d.text((88, 1680), "• Musik Gamelan Pelog & Kentongan Prosedural", font=f_body(22), fill=LONTAR)
 
-    draw_pill(d, 88, 1738, "DOWNLOAD GRATIS v1.2.0 — WINDOWS / LINUX / MACOS", f_mono(18), (*BRASS, 255), (*BRASS_BRIGHT, 255), TEAK_VOID, 22, 12)
+    draw_pill(d, 88, 1738, "DOWNLOAD GRATIS v1.2.1 — WINDOWS / LINUX / MACOS", f_mono(18), (*BRASS, 255), (*BRASS_BRIGHT, 255), TEAK_VOID, 22, 12)
     d.text((88, 1802), "Ariana Mischa Fadhila · Syubadubin Studios  |  github.com/SyubadubinStudios/Sim.Ndeso", font=f_mono(14), fill=LONTAR_SUB)
 
     canvas.convert("RGB").save(MKT / "03-promo-reels-story.png", optimize=True)

@@ -36,7 +36,7 @@ public sealed class AboutModalView : Grid
             Child = new Image { Source = _iconBmp, Stretch = Stretch.UniformToFill }
         });
         var titleCol = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 2 };
-        titleCol.Children.Add(NusantaraTheme.Eyebrow("SYUBADUBIN STUDIOS · v1.2.0"));
+        titleCol.Children.Add(NusantaraTheme.Eyebrow("SYUBADUBIN STUDIOS · v1.2.1"));
         titleCol.Children.Add(NusantaraTheme.Heading("Sim Ndeso", 26));
         top.Children.Add(titleCol);
         stack.Children.Add(top);

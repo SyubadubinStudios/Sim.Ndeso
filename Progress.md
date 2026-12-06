@@ -55,3 +55,11 @@
   - Replaced all crop tiles (`Sawah`, new golden `SawahPanen` patchwork variant, `Jagung`, `Singkong`, `Cabai`, `Bawang`, `Tebu`) and projected all ground-hugging sports courts/ponds/pastures mathematically to exact **2:1 (`128×64`) isometric footprints** with smooth feathered rims — completely eliminating tile stacking and dark cliff borders.
   - Replaced `PohonBeringin`, 6 woodland `forest_0..5` groves, and `deco_Hibiscus` with **base-free isolated trees** + soft elliptical contact shadows and organically feathered `deco_Wildflowers` meadow patches.
 - Verified `14/14` passing xUnit tests (`0` warnings/errors), visually inspected all 7 refreshed live screenshots (including `07-farmland-traffic.png`), refreshed social marketing cards, and published cross-platform `v1.2.0` installers.
+
+### 2026-12-07 — `v1.2.1` Seamless Auto-Tiled Roads/Canals & Living Animated Water
+- Replaced round-capped `DrawLine` road/canal arm rasterization in `SpriteAtlasBuilder.cs` with mathematically exact flat-ended isometric ribbon quads (`FillIsoArmRibbon` / `FillIsoArmSegment`), eliminating all white sidewalk/verge/stone dividing arcs across `Jalan Aspal`, `Jalan Tanah`, `Saluran Irigasi`, and timber river bridges (`BridgeEW`/`BridgeNS`).
+- Added living water animations across the entire village:
+  - **Kali Ndeso River**: 4 spatial variants × **8 seamless periodic caustic frames** flowing downstream (`NE → SW`) across tile borders without seams, with drifting current streaks, gently bobbing lily pads & ducks, animated wake/ripples, darting fish silhouette, and daytime sunlit glints.
+  - **Saluran Irigasi**: **4 animated flowing water frames** per 4-bit auto-tile connection mask (`16 × 4`) gliding along connected irrigation channels.
+  - **Sawah, Fishponds & Flooded Tiles**: Live animated sunlight glints on flooded emerald rice terraces, expanding concentric ripple rings on `Kolam Lele`, `Kolam Nila`, `Tambak`, and `Empang Pemancingan`, and flowing ripples on flooded tiles.
+- Verified `15/15` xUnit tests passing (`0` warnings/errors), visually audited all refreshed screenshots & marketing cards, and published `v1.2.1` cross-platform installers.

@@ -21,7 +21,7 @@ import zipfile
 from pathlib import Path
 from PIL import Image
 
-VERSION = "1.2.0"
+VERSION = "1.2.1"
 ROOT = Path(__file__).resolve().parent.parent
 CSPROJ = ROOT / "src" / "SimNdeso.Desktop" / "SimNdeso.Desktop.csproj"
 PUBLISH_ROOT = ROOT / "publish"

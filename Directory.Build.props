@@ -11,6 +11,6 @@
     <Product>Sim Ndeso</Product>
     <Description>2D Isometric Indonesian Village City Builder built with .NET 10, Avalonia UI, and Blitz.Net</Description>
     <Copyright>Copyright (c) 2026 Ariana Mischa Fadhila, Syubadubin Studios</Copyright>
-    <Version>1.2.0</Version>
+    <Version>1.2.1</Version>
   </PropertyGroup>
 </Project>

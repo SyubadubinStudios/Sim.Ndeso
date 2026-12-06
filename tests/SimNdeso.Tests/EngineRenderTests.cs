@@ -98,4 +98,48 @@ public sealed class EngineRenderTests
                 Assert.NotNull(atlas.GetVehicleDir(veh, d));
         }
     }
+
+    [Fact]
+    public void VillageSpriteAtlas_RoadsAndCanalsHaveSeamlessJoints_AndWaterAnimatesAcrossFrames()
+    {
+        var atlas = new VillageSpriteAtlas();
+
+        // 1. Verify connected asphalt, dirt road & canal joints have ZERO white/sidewalk/stone seam at the exact tile border!
+        //    For E-W straight road (mask = 2 | 8 = 10), exact SE tile border midpoint is (cx+32, cy+16) = (104, 150)
+        //    and exact NW tile border midpoint is (cx-32, cy-16) = (40, 118).
+        const int ex = VillageSpriteAtlas.BldgAnchorX + 32;
+        const int ey = VillageSpriteAtlas.BldgAnchorY + 16;
+        const int wx = VillageSpriteAtlas.BldgAnchorX - 32;
+        const int wy = VillageSpriteAtlas.BldgAnchorY - 16;
+
+        // Asphalt road at connected joint must be dark slate asphalt (R < 130), NOT cream/white sidewalk (R ~ 220)!
+        var aspalE = atlas.AsphaltRoads[10].Pixels[ey * VillageSpriteAtlas.BldgTexW + ex];
+        var aspalW = atlas.AsphaltRoads[10].Pixels[wy * VillageSpriteAtlas.BldgTexW + wx];
+        Assert.True((aspalE & 0xFF) < 130, $"Expected dark asphalt at E joint, got R={aspalE & 0xFF}");
+        Assert.True((aspalW & 0xFF) < 130, $"Expected dark asphalt at W joint, got R={aspalW & 0xFF}");
+
+        // Irrigation canal at connected joint must be turquoise water (B > R), NOT grey stone wall!
+        var canalE = atlas.IrrigationCanals[10, 0].Pixels[ey * VillageSpriteAtlas.BldgTexW + ex];
+        byte cR = (byte)(canalE & 0xFF);
+        byte cB = (byte)((canalE >> 16) & 0xFF);
+        Assert.True(cB > cR + 40, $"Expected blue canal water at E joint, got R={cR}, B={cB}");
+
+        // 2. Verify animated river (8 frames) and irrigation canals (4 frames) visibly animate between frames!
+        for (int v = 0; v < 4; v++)
+        {
+            var f0 = atlas.RiverFrames[v, 0].Pixels;
+            var f3 = atlas.RiverFrames[v, 3].Pixels;
+            int diff = 0;
+            for (int i = 0; i < f0.Length; i++)
+                if (f0[i] != f3[i]) diff++;
+            Assert.True(diff > 100, $"River variant {v} should animate visibly across frames (diff={diff}).");
+        }
+
+        int canalDiff = 0;
+        var cf0 = atlas.IrrigationCanals[5, 0].Pixels;
+        var cf2 = atlas.IrrigationCanals[5, 2].Pixels;
+        for (int i = 0; i < cf0.Length; i++)
+            if (cf0[i] != cf2[i]) canalDiff++;
+        Assert.True(canalDiff > 20, $"Irrigation canal should animate visibly across frames (diff={canalDiff}).");
+    }
 }

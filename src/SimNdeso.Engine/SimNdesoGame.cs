@@ -432,6 +432,9 @@ public sealed class SimNdesoGame : Game
         int maxSum = (size - 1) * 2;
         PrepareDepthBuckets(maxSum);
 
+        int riverAnimFrame = (int)(_animClock * 5.2f) & (VillageSpriteAtlas.RiverAnimFrames - 1);
+        int canalAnimFrame = (int)(_animClock * 5.6f) & (VillageSpriteAtlas.CanalAnimFrames - 1);
+
         for (int sum = 0; sum <= maxSum; sum++)
         {
             int xStart = Math.Max(0, sum - (size - 1));
@@ -446,15 +449,36 @@ public sealed class SimNdesoGame : Game
                 if (worldPos.X < minX || worldPos.X > maxX || worldPos.Y < minY || worldPos.Y > maxY)
                     continue;
 
-                // 1. Multi-variant seamless organic terrain slab
-                var terrainTex = Atlas.GetTerrainVariant(tile.Terrain, x, y);
+                // 1. Multi-variant seamless organic terrain slab (with 8-frame flowing river animation!)
+                Texture2D terrainTex;
                 Color terrainTint = Color.White;
                 if (tile.Terrain == TerrainType.River)
                 {
-                    float wave = 0.95f + 0.05f * MathF.Sin(_animClock * 2.6f + x * 0.7f + y * 0.5f);
-                    terrainTint = new Color(wave, wave, 1f, 1f);
+                    terrainTex = Atlas.GetRiverFrame(x, y, riverAnimFrame);
+                    float shimmer = 0.96f + 0.04f * MathF.Sin(_animClock * 3.1f + x * 0.65f + y * 0.55f);
+                    terrainTint = new Color(shimmer, shimmer, 1f, 1f);
+                }
+                else
+                {
+                    terrainTex = Atlas.GetTerrainVariant(tile.Terrain, x, y);
                 }
                 Batch.Draw(terrainTex, new Vector2(worldPos.X - VillageSpriteAtlas.TileAnchorX, worldPos.Y - VillageSpriteAtlas.TileAnchorY), terrainTint);
+
+                // Subtle live specular glints dancing across sunlit river surface
+                if (tile.Terrain == TerrainType.River && !tile.HasBuilding && nightFactor < 0.7f)
+                {
+                    float gl = MathF.Sin(_animClock * 4.2f + x * 2.3f + y * 1.9f);
+                    if (gl > 0.62f)
+                    {
+                        float gxOff = MathF.Cos(x * 3.1f + y * 1.7f) * 22f;
+                        float gyOff = 6f + MathF.Sin(x * 1.9f + y * 2.7f) * 9f;
+                        int ga = (int)((gl - 0.62f) / 0.38f * 190f * (1f - nightFactor * 0.6f));
+                        Batch.DrawLine(
+                            worldPos + new Vector2(gxOff - 4f, gyOff),
+                            worldPos + new Vector2(gxOff + 4f, gyOff),
+                            new Color(240, 252, 255, ga), 1.5f);
+                    }
+                }
 
                 // Subtle feathered wildflower meadow accents on open sunlit grass
                 if (!tile.HasBuilding && tile.Terrain is TerrainType.Grass or TerrainType.FertileSoil && OverlayMode == MapOverlayMode.Normal)
@@ -474,9 +498,16 @@ public sealed class SimNdesoGame : Game
                     }
                 }
 
-                // Flooded tile overlay
+                // Flooded tile overlay with live rippling floodwater streaks
                 if (tile.IsFlooded)
+                {
                     DrawIsoDiamondWorld(worldPos, IsoMath.HalfW - 2f, IsoMath.HalfH - 1f, new Color(56, 152, 206, 145));
+                    float fw = ((_animClock * 18f + x * 7f + y * 11f) % 28f) - 14f;
+                    Batch.DrawLine(
+                        worldPos + new Vector2(fw - 10f, 2f),
+                        worldPos + new Vector2(fw + 10f, -2f),
+                        new Color(196, 240, 255, 130), 1.6f);
+                }
 
                 // Crop Circle rare phenomenon glowing rings!
                 if (tile.HasCropCircle)
@@ -492,7 +523,7 @@ public sealed class SimNdesoGame : Game
                 if (ShowTileGrid)
                     DrawIsoDiamondOutline(worldPos, IsoMath.HalfW, IsoMath.HalfH, new Color(244, 235, 220, 44), 1.2f);
 
-                // 3. Auto-tiled Roads, Timber Bridges over River, Canals, Woodland Canopies & Buildings
+                // 3. Auto-tiled Roads, Timber Bridges over River, Animated Canals, Woodland Canopies & Buildings
                 if (tile.Building is BuildingType.JalanTanah or BuildingType.JalanAspal)
                 {
                     if (tile.Terrain == TerrainType.River)
@@ -511,14 +542,15 @@ public sealed class SimNdesoGame : Game
                 }
                 else if (tile.Building == BuildingType.SaluranIrigasi)
                 {
-                    Batch.Draw(Atlas.IrrigationCanals[tile.IrrigationMask & 15],
+                    Batch.Draw(Atlas.IrrigationCanals[tile.IrrigationMask & 15, canalAnimFrame],
                         new Vector2(worldPos.X - VillageSpriteAtlas.BldgAnchorX, worldPos.Y - VillageSpriteAtlas.BldgAnchorY), Color.White);
                 }
                 else if (tile.HasBuilding && Atlas.Buildings.TryGetValue(tile.Building, out var bTex))
                 {
                     // Rich natural emerald + golden harvest paddy mosaic on mature Sawah tiles!
-                    if (tile.Building == BuildingType.Sawah && Atlas.SawahPanen is { } panenTex
-                        && tile.GrowthProgress >= 0.72f && Math.Abs(x * 7 + y * 13) % 3 == 0)
+                    bool isGoldenHarvest = tile.Building == BuildingType.Sawah && Atlas.SawahPanen is not null
+                        && tile.GrowthProgress >= 0.72f && Math.Abs(x * 7 + y * 13) % 3 == 0;
+                    if (isGoldenHarvest && Atlas.SawahPanen is { } panenTex)
                     {
                         bTex = panenTex;
                     }
@@ -538,7 +570,7 @@ public sealed class SimNdesoGame : Game
                             new Vector2(VillageSpriteAtlas.BldgAnchorX, VillageSpriteAtlas.BldgAnchorY),
                             new Vector2(pop, pop));
 
-                    DrawBuildingLiveAnimations(worldPos, tile.Building, x, y);
+                    DrawBuildingLiveAnimations(worldPos, tile.Building, x, y, isGoldenHarvest);
                 }
                 else if (tile.Terrain == TerrainType.Forest)
                 {
@@ -599,10 +631,42 @@ public sealed class SimNdesoGame : Game
         Batch.FillQuad(top, right, bot, left, new Color(10, 18, 16, 115));
     }
 
-    private void DrawBuildingLiveAnimations(Vector2 w, BuildingType b, int gx, int gy)
+    private void DrawBuildingLiveAnimations(Vector2 w, BuildingType b, int gx, int gy, bool isGoldenHarvest)
     {
         switch (b)
         {
+            case BuildingType.Sawah when !isGoldenHarvest:
+                // Delicate animated sunlit shimmer glints across flooded paddy water!
+                for (int s = 0; s < 2; s++)
+                {
+                    float pulse = MathF.Sin(_animClock * 3.4f + gx * 1.9f + gy * 2.7f + s * 3.1f);
+                    if (pulse > 0.35f)
+                    {
+                        float sx = (s == 0 ? -16f : 14f) + MathF.Sin(_animClock * 1.1f + gx + s) * 4f;
+                        float sy = (s == 0 ? -4f : 5f);
+                        int a = (int)((pulse - 0.35f) / 0.65f * 175f);
+                        Batch.DrawLine(w + new Vector2(sx - 4f, sy), w + new Vector2(sx + 4f, sy), new Color(216, 248, 255, a), 1.4f);
+                    }
+                }
+                break;
+
+            case BuildingType.KolamLele:
+            case BuildingType.KolamNila:
+            case BuildingType.Tambak:
+            case BuildingType.EmpangPemancingan:
+                // Expanding concentric water ripples + sunlit fish-pond sparkles!
+                float phase = (_animClock * 0.85f + (gx * 0.37f + gy * 0.61f)) % 1f;
+                float rPond = 3f + phase * 15f;
+                int aPond = Math.Clamp((int)((1f - phase) * 165f), 0, 165);
+                Batch.DrawCircle(w + new Vector2(MathF.Sin(gx + gy) * 6f, 2f), rPond, new Color(206, 246, 255, aPond), 1.4f);
+                float glint = MathF.Sin(_animClock * 4.5f + gx * 2.1f + gy);
+                if (glint > 0.45f)
+                {
+                    int ga = (int)((glint - 0.45f) / 0.55f * 195f);
+                    Batch.DrawLine(w + new Vector2(-10f, -2f), w + new Vector2(-2f, -2f), new Color(238, 254, 255, ga), 1.4f);
+                }
+                break;
+
             case BuildingType.Dangdutan:
             case BuildingType.OrganTunggal:
                 float sweep = MathF.Sin(_animClock * 4.5f + gx) * 26f;

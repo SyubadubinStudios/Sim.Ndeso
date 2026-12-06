@@ -22,10 +22,14 @@ public sealed class VillageSpriteAtlas
     public const int BldgAnchorX = 72;
     public const int BldgAnchorY = 134;
 
+    public const int RiverAnimFrames = 8;
+    public const int CanalAnimFrames = 4;
+
     public readonly Dictionary<TerrainType, Texture2D[]> TerrainVariants = [];
+    public readonly Texture2D[,] RiverFrames = new Texture2D[4, RiverAnimFrames];
     public readonly Texture2D[] DirtRoads = new Texture2D[16];
     public readonly Texture2D[] AsphaltRoads = new Texture2D[16];
-    public readonly Texture2D[] IrrigationCanals = new Texture2D[16];
+    public readonly Texture2D[,] IrrigationCanals = new Texture2D[16, CanalAnimFrames];
     public readonly Texture2D[] ForestCanopies = new Texture2D[6];
     public Texture2D? SawahPanen { get; private set; }
     public Texture2D? DecoWildflowers { get; private set; }
@@ -70,6 +74,12 @@ public sealed class VillageSpriteAtlas
         var arr = TerrainVariants[type];
         int h = Math.Abs(gx * 73 + gy * 31 + gx * gy * 7) % arr.Length;
         return arr[h];
+    }
+
+    public Texture2D GetRiverFrame(int gx, int gy, int animFrame)
+    {
+        int v = Math.Abs(gx * 73 + gy * 31 + gx * gy * 7) & 3;
+        return RiverFrames[v, animFrame & (RiverAnimFrames - 1)];
     }
 
     private void BakeTerrains()
@@ -161,36 +171,111 @@ public sealed class VillageSpriteAtlas
             if (v == 1) cv.DrawLine(62, 22, 68, 34, new(236, 108, 48, 175), 2);
         });
 
-        // Sparkling turquoise river water (ref5.png luminous blue-cyan stream!)
+        // Sparkling animated turquoise river water (4 spatial variants x 8 seamless downstream frames!)
         var riverVars = new Texture2D[4];
         for (int v = 0; v < 4; v++)
         {
-            c.Clear();
-            // Recessed water surface
-            c.FillQuad(0, 38, 64, 70, 64, 82, 0, 50, new(36, 118, 156));
-            c.FillQuad(64, 70, 128, 38, 128, 50, 64, 82, new(28, 98, 134));
-            c.FillIsoDiamond(64, 38, 64, 32, WaterTop, 90 + v * 11, 0.04f);
-            // Soft sunlit water ripples & current streaks
-            c.DrawLine(34 + v * 4, 34, 58 + v * 4, 34, new(168, 232, 248, 155), 2);
-            c.DrawLine(68 - v * 3, 44, 96 - v * 3, 44, new(168, 232, 248, 145), 2);
-            c.DrawLine(46, 26, 66, 26, new(186, 240, 252, 120), 1);
-
-            if (v == 1)
+            for (int f = 0; f < RiverAnimFrames; f++)
             {
-                // Floating green lily pads!
-                c.FillEllipse(48, 38, 6, 3, new(72, 158, 68));
-                c.FillEllipse(58, 42, 5, 3, new(84, 174, 76));
-                c.SetPixel(58, 41, new(255, 196, 212));
+                c.Clear();
+                DrawAnimatedRiverTile(c, v, f);
+                var tex = c.ToTexture($"Terrain_River_{v}_f{f}");
+                RiverFrames[v, f] = tex;
+                if (f == 0) riverVars[v] = tex;
             }
-            else if (v == 2)
-            {
-                // Cute pair of white swimming ducks (ref5.png pond charm!)
-                DrawDuck(c, 54, 36);
-                DrawDuck(c, 74, 42);
-            }
-            riverVars[v] = c.ToTexture($"Terrain_River_{v}");
         }
         TerrainVariants[TerrainType.River] = riverVars;
+    }
+
+    private static void DrawAnimatedRiverTile(IsoSpriteCanvas c, int variant, int frame)
+    {
+        float phase = frame / (float)RiverAnimFrames; // 0..0.875 seamless cycle
+        const int cx = 64, cy = 38;
+
+        // Recessed water side skirts
+        c.FillQuad(0, 38, 64, 70, 64, 82, 0, 50, new(36, 118, 156));
+        c.FillQuad(64, 70, 128, 38, 128, 50, 64, 82, new(28, 98, 134));
+
+        // Seamless periodic caustic water surface flowing downstream along +gy (NE -> SW)!
+        // Because gxLocal & gyLocal wrap modulo 1.0 across neighboring tiles, waves cross tile seams invisibly!
+        for (int dy = -32; dy <= 32; dy++)
+        {
+            float frac = 1f - MathF.Abs(dy) / 32f;
+            int span = (int)MathF.Round(64f * frac);
+            for (int dx = -span; dx <= span; dx++)
+            {
+                float gxL = (dx / 64f + dy / 32f) * 0.5f;
+                float gyL = (dy / 32f - dx / 64f) * 0.5f;
+
+                float w1 = MathF.Sin((gyL - phase) * MathF.Tau * 2f + MathF.Sin(gxL * MathF.Tau) * 0.7f);
+                float w2 = MathF.Sin((gyL - phase * 2f) * MathF.Tau * 3f - gxL * MathF.Tau * 2f);
+                float caustic = w1 * 0.65f + w2 * 0.35f;
+
+                Color col = caustic > 0.52f
+                    ? new Color(118, 212, 238)
+                    : caustic > 0.15f
+                        ? new Color(76, 184, 222)
+                        : caustic < -0.45f
+                            ? new Color(46, 148, 192)
+                            : WaterTop;
+
+                c.SetPixel(cx + dx, cy + dy, col);
+            }
+        }
+
+        // Drifting sunlit white-cyan water current streaks gliding downstream along (-2, +1)
+        for (int s = 0; s < 3; s++)
+        {
+            float baseU = (s - 1) * 0.28f; // lateral across river
+            float t = (phase + s * 0.33f) % 1f;
+            float gyStart = -0.36f + t * 0.72f;
+            float gyEnd = gyStart + 0.18f;
+            if (gyEnd > 0.44f) continue;
+
+            int x0 = cx + (int)MathF.Round((baseU - gyStart) * 64f);
+            int y0 = cy + (int)MathF.Round((baseU + gyStart) * 32f);
+            int x1 = cx + (int)MathF.Round((baseU - gyEnd) * 64f);
+            int y1 = cy + (int)MathF.Round((baseU + gyEnd) * 32f);
+
+            int alpha = (int)(110 + 95 * MathF.Sin(t * MathF.PI));
+            c.DrawLine(x0, y0, x1, y1, new Color(214, 246, 255, alpha), 2);
+        }
+
+        int bob = (int)MathF.Round(MathF.Sin(phase * MathF.Tau) * 1.3f);
+        if (variant == 1)
+        {
+            // Gently bobbing green lily pads & pink lotus with expanding water ring!
+            int ringR = 5 + ((frame + 2) % 6);
+            int ringA = Math.Max(25, 130 - ringR * 12);
+            c.StrokeEllipse(52, 40, ringR + 4, Math.Max(2, ringR / 2 + 1), new Color(188, 242, 252, ringA));
+            c.FillEllipse(48, 38 + bob, 6, 3, new(68, 154, 64));
+            c.FillEllipse(58, 42 - bob, 5, 3, new(84, 174, 76));
+            c.SetPixel(58, 41 - bob, new(255, 196, 212));
+        }
+        else if (variant == 2)
+        {
+            // Cute pair of swimming village ducks gently bobbing with animated V-wake!
+            int wakeShift = (frame & 3);
+            c.DrawLine(60 + wakeShift, 34, 68 + wakeShift, 32, new Color(214, 248, 255, 150));
+            c.DrawLine(60 + wakeShift, 38, 69 + wakeShift, 39, new Color(214, 248, 255, 130));
+            DrawDuck(c, 54, 36 + bob);
+            DrawDuck(c, 74, 42 - bob);
+        }
+        else if (variant == 3)
+        {
+            // Dancing sunlit water sparkles & subtle swimming fish shadow!
+            int spX = 48 + ((frame * 7) % 30);
+            int spY = 30 + ((frame * 5) % 16);
+            c.SetPixel(spX, spY, new(246, 254, 255));
+            c.SetPixel(spX - 1, spY, new(196, 242, 255, 180));
+            c.SetPixel(spX + 1, spY, new(196, 242, 255, 180));
+            c.SetPixel(spX, spY - 1, new(196, 242, 255, 180));
+            c.SetPixel(spX, spY + 1, new(196, 242, 255, 180));
+
+            int fx = 76 - frame * 3;
+            int fy = 33 + (int)MathF.Round(frame * 1.5f);
+            c.FillEllipse(fx, fy, 4, 2, new Color(28, 102, 132, 115));
+        }
     }
 
     private static void DrawDuck(IsoSpriteCanvas c, int x, int y)
@@ -252,23 +337,26 @@ public sealed class VillageSpriteAtlas
 
         for (int mask = 0; mask < 16; mask++)
         {
-            // 1. Cobblestone / Warm Earth Kampung Lane (ref8.webp golden village path!)
+            // 1. Seamless Cobblestone / Warm Earth Kampung Lane (flat isometric joints, zero seam lines!)
             c.Clear();
-            DrawAutoRoad(c, cx, cy, mask, new(216, 184, 124), new(166, 134, 82), isAsphalt: false);
+            DrawAutoRoad(c, cx, cy, mask, new(216, 184, 124), new(168, 136, 86), isAsphalt: false);
             DirtRoads[mask] = c.ToTexture($"RoadDirt_{mask}");
 
-            // 2. Crisp Slate Asphalt with Cream Sidewalks, Dashed Centerlines & Zebra Crosswalks (ref5/ref6!)
+            // 2. Seamless Slate Asphalt with Cream Sidewalks, Dashed Centerlines & Zebra Crosswalks (zero joint seams!)
             c.Clear();
-            DrawAutoRoad(c, cx, cy, mask, new(92, 98, 108), new(220, 210, 186), isAsphalt: true);
+            DrawAutoRoad(c, cx, cy, mask, new(88, 95, 106), new(220, 210, 186), isAsphalt: true);
             AsphaltRoads[mask] = c.ToTexture($"RoadAspal_{mask}");
 
-            // 3. Stone-lined Sparkling Irrigation Canal
-            c.Clear();
-            DrawAutoCanal(c, cx, cy, mask);
-            IrrigationCanals[mask] = c.ToTexture($"Canal_{mask}");
+            // 3. Seamless Stone-Lined Animated Irrigation Canal (4 flowing water frames per bitmask!)
+            for (int f = 0; f < CanalAnimFrames; f++)
+            {
+                c.Clear();
+                DrawAutoCanal(c, cx, cy, mask, f);
+                IrrigationCanals[mask, f] = c.ToTexture($"Canal_{mask}_f{f}");
+            }
         }
 
-        // 4. Illustrated Timber & Stone River Bridges (EW & NS — ref5/ref8 charm!)
+        // 4. Illustrated Timber & Stone River Bridges (EW & NS — flush flat-edge join with roads!)
         c.Clear();
         DrawRiverBridge(c, cx, cy, eastWest: true);
         BridgeEW = c.ToTexture("Bridge_EW");
@@ -278,130 +366,239 @@ public sealed class VillageSpriteAtlas
         BridgeNS = c.ToTexture("Bridge_NS");
     }
 
+    private static void GetIsoArmBasis(int bit, out float dirX, out float dirY, out float tanX, out float tanY)
+    {
+        switch (bit)
+        {
+            case 1: // N (y - 1) -> edge midpoint (+32, -16), shared edge tangent (+1, +0.5)
+                dirX = 32f; dirY = -16f; tanX = 1f; tanY = 0.5f; break;
+            case 2: // E (x + 1) -> edge midpoint (+32, +16), shared edge tangent (-1, +0.5)
+                dirX = 32f; dirY = 16f; tanX = -1f; tanY = 0.5f; break;
+            case 4: // S (y + 1) -> edge midpoint (-32, +16), shared edge tangent (+1, +0.5)
+                dirX = -32f; dirY = 16f; tanX = 1f; tanY = 0.5f; break;
+            default: // 8: W (x - 1) -> edge midpoint (-32, -16), shared edge tangent (-1, +0.5)
+                dirX = -32f; dirY = -16f; tanX = -1f; tanY = 0.5f; break;
+        }
+    }
+
+    /// <summary>
+    /// Draws a flat-ended isometric ribbon quad from tile center to exact tile diamond edge (no round end-caps!).
+    /// Because the end edge lies strictly flush on the shared tile border, neighboring tiles fuse with zero seam lines.
+    /// </summary>
+    private static void FillIsoArmRibbon(IsoSpriteCanvas c, float cx, float cy, int bit, float halfSpanU, Color col, float extraPx = 0f, float startT = 0f)
+    {
+        GetIsoArmBasis(bit, out float dirX, out float dirY, out float tanX, out float tanY);
+        float endT = 1f + extraPx / 32f;
+        float sx = cx + dirX * startT, sy = cy + dirY * startT;
+        float ex = cx + dirX * endT, ey = cy + dirY * endT;
+        float tx = tanX * halfSpanU, ty = tanY * halfSpanU;
+
+        c.FillQuad(
+            sx - tx, sy - ty,
+            ex - tx, ey - ty,
+            ex + tx, ey + ty,
+            sx + tx, sy + ty,
+            col);
+    }
+
+    private static void FillIsoArmSegment(IsoSpriteCanvas c, float cx, float cy, int bit, float t0, float t1, float halfSpanU, Color col, float lateralOffsetU = 0f)
+    {
+        GetIsoArmBasis(bit, out float dirX, out float dirY, out float tanX, out float tanY);
+        float ox = tanX * lateralOffsetU, oy = tanY * lateralOffsetU;
+        float sx = cx + ox + dirX * t0, sy = cy + oy + dirY * t0;
+        float ex = cx + ox + dirX * t1, ey = cy + oy + dirY * t1;
+        float tx = tanX * halfSpanU, ty = tanY * halfSpanU;
+
+        c.FillQuad(
+            sx - tx, sy - ty,
+            ex - tx, ey - ty,
+            ex + tx, ey + ty,
+            sx + tx, sy + ty,
+            col);
+    }
+
     private static void DrawAutoRoad(IsoSpriteCanvas c, int cx, int cy, int mask, Color surface, Color sidewalk, bool isAsphalt)
     {
-        int roadW = isAsphalt ? 20 : 17;
-        int curbW = isAsphalt ? 29 : 22;
+        int uCurb = isAsphalt ? 16 : 13;
+        int uRoad = isAsphalt ? 11 : 9;
+        int[] bits = [1, 2, 4, 8];
 
-        // Center hub
-        c.FillIsoDiamond(cx, cy, curbW, curbW / 2, sidewalk);
-        c.FillIsoDiamond(cx, cy, roadW, roadW / 2, surface);
-
-        (int bit, int ex, int ey)[] arms =
-        [
-            (1, cx + 34, cy - 17), // N
-            (2, cx + 34, cy + 17), // E
-            (4, cx - 34, cy + 17), // S
-            (8, cx - 34, cy - 17)  // W
-        ];
-
-        // Sidewalk base pass first
-        foreach (var (bit, ex, ey) in arms)
-            if ((mask & bit) != 0)
-                c.DrawLine(cx, cy, ex, ey, sidewalk, curbW);
-
-        // Road surface pass on top
-        foreach (var (bit, ex, ey) in arms)
-            if ((mask & bit) != 0)
-                c.DrawLine(cx, cy, ex, ey, surface, roadW);
-
-        if (mask == 0)
+        // Pass 1: Sidewalk / earth verge (center hub + flat-edge arm ribbons)
+        c.FillIsoDiamond(cx, cy, uCurb * 2, uCurb, sidewalk);
+        foreach (int bit in bits)
         {
-            c.FillIsoDiamond(cx, cy, 26, 13, sidewalk);
-            c.FillIsoDiamond(cx, cy, 20, 10, surface);
+            if ((mask & bit) != 0)
+                FillIsoArmRibbon(c, cx, cy, bit, uCurb, sidewalk, extraPx: 0.6f);
         }
 
-        // Count connections to detect intersections for Zebra Crosswalks!
-        int connCount = ((mask & 1) != 0 ? 1 : 0) + ((mask & 2) != 0 ? 1 : 0) + ((mask & 4) != 0 ? 1 : 0) + ((mask & 8) != 0 ? 1 : 0);
-
+        // Subtle outer curb edge bevel along sidewalk flanks ONLY (never across road openings!)
         if (isAsphalt)
         {
-            foreach (var (bit, ex, ey) in arms)
+            Color curbEdge = new(174, 164, 142);
+            foreach (int bit in bits)
+            {
+                if ((mask & bit) != 0)
+                {
+                    FillIsoArmSegment(c, cx, cy, bit, 0f, 1.02f, 0.7f, curbEdge, lateralOffsetU: uCurb - 0.5f);
+                    FillIsoArmSegment(c, cx, cy, bit, 0f, 1.02f, 0.7f, curbEdge, lateralOffsetU: -(uCurb - 0.5f));
+                }
+            }
+        }
+
+        // Pass 2: Road surface extends +0.8px past Pass 1 strictly within road width,
+        // completely overwriting any sidewalk pixels at shared tile borders -> ZERO white seam lines!
+        c.FillIsoDiamond(cx, cy, uRoad * 2, uRoad, surface, seed: mask * 13 + (isAsphalt ? 5 : 29), noiseStrength: isAsphalt ? 0.03f : 0.055f);
+        foreach (int bit in bits)
+        {
+            if ((mask & bit) != 0)
+                FillIsoArmRibbon(c, cx, cy, bit, uRoad, surface, extraPx: 1.4f);
+        }
+
+        // Count connections to detect intersections for Zebra Crosswalks
+        int connCount = ((mask & 1) != 0 ? 1 : 0) + ((mask & 2) != 0 ? 1 : 0) + ((mask & 4) != 0 ? 1 : 0) + ((mask & 8) != 0 ? 1 : 0);
+
+        // Pass 3: Crisp road markings (centerlines / zebra crosswalks / kampung pebbles)
+        if (isAsphalt)
+        {
+            Color stripe = new(244, 240, 226);
+            foreach (int bit in bits)
             {
                 if ((mask & bit) == 0) continue;
-                int mx = (cx + ex) / 2, my = (cy + ey) / 2;
                 if (connCount >= 3)
                 {
-                    // Crisp white Zebra Crosswalk stripes at junctions (ref5/ref6!)
-                    int px = -(ey - cy) / 8;
-                    int py = (ex - cx) / 8;
-                    for (int s = -2; s <= 2; s++)
-                    {
-                        int bx = mx + px * s;
-                        int by = my + py * s;
-                        c.DrawLine(bx - (ex - cx) / 10, by - (ey - cy) / 10, bx + (ex - cx) / 10, by + (ey - cy) / 10, new(244, 240, 226), 2);
-                    }
+                    // Clean isometric zebra crosswalk stripes nicely back from intersection hub
+                    for (int s = -3; s <= 3; s += 2)
+                        FillIsoArmSegment(c, cx, cy, bit, 0.52f, 0.78f, 0.9f, stripe, lateralOffsetU: s * 2.5f);
                 }
                 else
                 {
-                    // Clean white dashed centerline
-                    c.DrawLine((cx + mx) / 2, (cy + my) / 2, (mx + ex) / 2, (my + ey) / 2, new(244, 240, 224), 2);
+                    // Clean white dashed centerline (evenly spaced, never forming a transverse seam!)
+                    FillIsoArmSegment(c, cx, cy, bit, 0.24f, 0.72f, 1.0f, stripe);
                 }
             }
         }
         else
         {
-            // Warm cobblestone speckles along kampung dirt/cobble lane (ref8.webp!)
-            foreach (var (bit, ex, ey) in arms)
+            // Warm cobblestone speckles strictly inside the lane
+            foreach (int bit in bits)
             {
                 if ((mask & bit) == 0) continue;
+                GetIsoArmBasis(bit, out float dirX, out float dirY, out float tanX, out float tanY);
                 for (int k = 1; k <= 3; k++)
                 {
-                    int px = cx + (ex - cx) * k / 4;
-                    int py = cy + (ey - cy) * k / 4;
-                    c.FillEllipse(px - 3, py, 4, 2, new(232, 204, 146));
-                    c.FillEllipse(px + 3, py + 2, 3, 2, new(196, 162, 104));
+                    float t = k * 0.24f;
+                    int px = (int)MathF.Round(cx + dirX * t + tanX * (k % 2 == 0 ? 2.5f : -2.5f));
+                    int py = (int)MathF.Round(cy + dirY * t + tanY * (k % 2 == 0 ? 2.5f : -2.5f));
+                    c.FillEllipse(px, py, 3, 2, new(232, 204, 146));
+                    c.FillEllipse(px + 2, py + 1, 2, 1, new(196, 162, 104));
                 }
             }
         }
     }
 
-    private static void DrawAutoCanal(IsoSpriteCanvas c, int cx, int cy, int mask)
+    private static void DrawAutoCanal(IsoSpriteCanvas c, int cx, int cy, int mask, int animFrame)
     {
-        c.FillIsoDiamond(cx, cy, 20, 10, StoneLight);
-        c.FillIsoDiamond(cx, cy, 14, 7, WaterTop);
+        const int uBank = 12;
+        const int uRim = 9;
+        const int uWater = 8;
+        int[] bits = [1, 2, 4, 8];
 
-        (int bit, int ex, int ey)[] arms =
-        [
-            (1, cx + 34, cy - 17), (2, cx + 34, cy + 17),
-            (4, cx - 34, cy + 17), (8, cx - 34, cy - 17)
-        ];
-        foreach (var (bit, ex, ey) in arms)
-            if ((mask & bit) != 0) c.DrawLine(cx, cy, ex, ey, StoneLight, 20);
-        foreach (var (bit, ex, ey) in arms)
+        // Pass 1: Warm river-stone retaining walls
+        c.FillIsoDiamond(cx, cy, uBank * 2, uBank, StoneLight);
+        foreach (int bit in bits)
+        {
             if ((mask & bit) != 0)
             {
-                c.DrawLine(cx, cy, ex, ey, WaterTop, 13);
-                c.DrawLine(cx, cy, ex, ey, new(156, 228, 246, 165), 3);
+                FillIsoArmRibbon(c, cx, cy, bit, uBank, StoneLight, extraPx: 0.5f);
+                // Subtle stone bank outer rim
+                FillIsoArmSegment(c, cx, cy, bit, 0f, 1.02f, 0.7f, StoneDark, lateralOffsetU: uBank - 0.5f);
+                FillIsoArmSegment(c, cx, cy, bit, 0f, 1.02f, 0.7f, StoneDark, lateralOffsetU: -(uBank - 0.5f));
             }
+        }
+
+        // Pass 2: Recessed dark water shadow lip + continuous sparkling canal water (overwrites stone seam completely!)
+        Color canalShadow = new(38, 120, 154);
+        c.FillIsoDiamond(cx, cy, uRim * 2, uRim, canalShadow);
+        foreach (int bit in bits)
+            if ((mask & bit) != 0)
+                FillIsoArmRibbon(c, cx, cy, bit, uRim, canalShadow, extraPx: 1.0f);
+
+        c.FillIsoDiamond(cx, cy, uWater * 2, uWater, WaterTop);
+        foreach (int bit in bits)
+            if ((mask & bit) != 0)
+                FillIsoArmRibbon(c, cx, cy, bit, uWater, WaterTop, extraPx: 1.5f);
+
+        // Pass 3: Animated flowing water current streaks & bright sparkles gliding smoothly along the canal!
+        float phase = animFrame / (float)CanalAnimFrames;
+        Color shimmerBright = new(196, 244, 255, 205);
+        Color shimmerMid = new(132, 224, 246, 170);
+
+        // Gentle pulsing center basin shimmer
+        int pulse = (animFrame & 1) == 0 ? 1 : -1;
+        c.DrawLine(cx - 5 + pulse, cy, cx + 5 + pulse, cy, shimmerMid, 1);
+
+        foreach (int bit in bits)
+        {
+            if ((mask & bit) == 0) continue;
+            // Flow direction: N/W flow inward toward center, E/S flow outward (consistent NW->SE / NE->SW irrigation!)
+            bool reverse = bit is 1 or 8;
+            for (int k = 0; k < 2; k++)
+            {
+                float tBase = ((k * 0.5f) + phase) % 1.0f;
+                float t0 = reverse ? (1f - tBase) : tBase;
+                float t1 = reverse ? MathF.Max(0.05f, t0 - 0.24f) : MathF.Min(0.98f, t0 + 0.24f);
+                if (MathF.Abs(t1 - t0) < 0.08f) continue;
+                float a = MathF.Min(t0, t1), b = MathF.Max(t0, t1);
+                float lane = (k == 0) ? -2.2f : 2.2f;
+                FillIsoArmSegment(c, cx, cy, bit, a, b, 1.1f, k == 0 ? shimmerBright : shimmerMid, lateralOffsetU: lane);
+            }
+        }
     }
 
     private static void DrawRiverBridge(IsoSpriteCanvas c, int cx, int cy, bool eastWest)
     {
-        // Wooden plank deck + stone piers + timber handrails over river
-        int dx = eastWest ? 34 : 34;
-        int dy = eastWest ? 17 : -17;
+        int bitA = eastWest ? 8 : 1; // W or N
+        int bitB = eastWest ? 2 : 4; // E or S
+
         // Shadow on water beneath bridge
-        c.DrawLine(cx - dx, cy - dy + 9, cx + dx, cy + dy + 9, new(18, 56, 78, 110), 22);
+        FillIsoArmRibbon(c, cx, cy + 9, bitA, 13f, new(18, 56, 78, 110), extraPx: 1.0f);
+        FillIsoArmRibbon(c, cx, cy + 9, bitB, 13f, new(18, 56, 78, 110), extraPx: 1.0f);
+        c.FillIsoDiamond(cx, cy + 9, 26, 13, new(18, 56, 78, 110));
+
         // Stone piers
         c.FillIsoBox(cx - 12, cy + 8, 6, 3, 10, StoneLight, StoneLight, StoneDark, inked: true);
         c.FillIsoBox(cx + 12, cy + 8, 6, 3, 10, StoneLight, StoneLight, StoneDark, inked: true);
-        // Timber deck
-        c.DrawLine(cx - dx, cy - dy, cx + dx, cy + dy, TeakDark, 24);
-        c.DrawLine(cx - dx, cy - dy, cx + dx, cy + dy, TeakLight, 20);
-        // Individual bridge planks
-        for (int i = -4; i <= 4; i++)
+
+        // Flush flat-ended timber deck matching asphalt uRoad=11 cleanly!
+        c.FillIsoDiamond(cx, cy, 26, 13, TeakDark);
+        FillIsoArmRibbon(c, cx, cy, bitA, 13f, TeakDark, extraPx: 1.2f);
+        FillIsoArmRibbon(c, cx, cy, bitB, 13f, TeakDark, extraPx: 1.2f);
+
+        c.FillIsoDiamond(cx, cy, 22, 11, TeakLight);
+        FillIsoArmRibbon(c, cx, cy, bitA, 11f, TeakLight, extraPx: 1.5f);
+        FillIsoArmRibbon(c, cx, cy, bitB, 11f, TeakLight, extraPx: 1.5f);
+
+        // Crisp individual wooden deck planks parallel to tile border
+        foreach (int bit in new[] { bitA, bitB })
         {
-            int px = cx + (dx * i) / 5;
-            int py = cy + (dy * i) / 5;
-            int nx = eastWest ? -6 : 6;
-            int ny = 4;
-            c.DrawLine(px - nx, py - ny, px + nx, py + ny, TeakDark);
+            GetIsoArmBasis(bit, out float dirX, out float dirY, out float tanX, out float tanY);
+            for (int k = 1; k <= 4; k++)
+            {
+                float t = k * 0.24f;
+                float px = cx + dirX * t, py = cy + dirY * t;
+                c.DrawLine(
+                    (int)MathF.Round(px - tanX * 10.5f), (int)MathF.Round(py - tanY * 10.5f),
+                    (int)MathF.Round(px + tanX * 10.5f), (int)MathF.Round(py + tanY * 10.5f),
+                    TeakDark);
+            }
         }
-        // Wooden side railings
-        int ox = eastWest ? -8 : 8, oy = 5;
-        c.DrawWoodenFence(cx - dx + ox, cy - dy + oy, cx + dx + ox, cy + dy + oy, BambooLight, TeakDark);
-        c.DrawWoodenFence(cx - dx - ox, cy - dy - oy, cx + dx - ox, cy + dy - oy, BambooLight, TeakDark);
+
+        // Wooden side railings along both flanks
+        GetIsoArmBasis(bitB, out float dx, out float dy, out float tx, out float ty);
+        int ox = (int)MathF.Round(tx * 12f), oy = (int)MathF.Round(ty * 12f);
+        int ex = (int)MathF.Round(dx), ey = (int)MathF.Round(dy);
+        c.DrawWoodenFence(cx - ex + ox, cy - ey + oy, cx + ex + ox, cy + ey + oy, BambooLight, TeakDark);
+        c.DrawWoodenFence(cx - ex - ox, cy - ey - oy, cx + ex - ox, cy + ey - oy, BambooLight, TeakDark);
     }
 
     // ==================== ALL 48 ILLUSTRATED NUSANTARA BUILDINGS ====================
