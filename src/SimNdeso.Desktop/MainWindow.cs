@@ -115,7 +115,13 @@ public sealed class MainWindow : Window
             _lang,
             onStartScenario: StartScenario,
             onLoadSave: LoadVillageFromDisk,
-            onChangeLanguage: SetLanguage);
+            onChangeLanguage: SetLanguage,
+            onExitGame: Close,
+            onResume: () =>
+            {
+                if (_titleOverlay is not null) _titleOverlay.IsVisible = false;
+                _blitzView.Focus();
+            });
 
         _decisionModal = new DecisionModalView(choiceId =>
         {
@@ -254,7 +260,11 @@ public sealed class MainWindow : Window
                 Child = new Image { Source = _iconBmp, Stretch = Stretch.UniformToFill }
             }
         };
-        crestBtn.Click += (_, _) => _titleOverlay.IsVisible = true;
+        crestBtn.Click += (_, _) =>
+        {
+            _titleOverlay.SetHasActiveSession(true);
+            _titleOverlay.IsVisible = true;
+        };
         left.Children.Add(crestBtn);
 
         var titleCol = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 0 };
@@ -1309,7 +1319,9 @@ public sealed class MainWindow : Window
     private void StartScenario(ScenarioId scenario)
     {
         _game.Simulation.LoadScenario(scenario);
+        _game.ResetAmbientTraffic();
         _game.CenterCameraOnTile(scenario == ScenarioId.KeramatRw04 ? 24 : 18, scenario == ScenarioId.KeramatRw04 ? 22 : 16);
+        _titleOverlay.SetHasActiveSession(true);
         _titleOverlay.IsVisible = false;
         _rightPanelDirty = true;
         RefreshHud();
@@ -1428,7 +1440,8 @@ public sealed class MainWindow : Window
             string json = File.ReadAllText(_saveFilePath);
             if (VillageSerializer.TryDeserialize(json, _game.Simulation))
             {
-                _titleOverlay.IsVisible = false;
+                _titleOverlay.SetHasActiveSession(true);
+        _titleOverlay.IsVisible = false;
                 _game.CenterCameraOnTile(18, 16);
                 _rightPanelDirty = true;
                 RefreshHud();
@@ -1526,18 +1539,20 @@ public sealed class MainWindow : Window
         // 1. Title & Scenario Launcher Screen
         SaveWindowPng(Path.Combine(outDir, "01-title-screen.png"));
 
-        // 2. Daylight Desa Sukamaju (build Masjid & Pasar Malam for rich vista!)
+        // 2. Daylight Desa Sukamaju (build Masjid, Alun-Alun & Pasar Malam for rich HD vista!)
         StartScenario(ScenarioId.Sukamaju);
         _game.Simulation.TryPlaceBuilding(21, 14, BuildingType.AlunAlun, out _, out _);
         _game.Simulation.TryPlaceBuilding(22, 13, BuildingType.Masjid, out _, out _);
         _game.Simulation.TryPlaceBuilding(23, 16, BuildingType.PasarMalam, out _, out _);
-        _game.CenterCameraOnTile(18.5f, 15.5f);
-        _game.ZoomBy(0.1f);
+        _game.CenterCameraOnTile(18.0f, 15.8f);
+        _game.ZoomBy(0.06f);
         _activeRightTab = 0;
         RebuildRightTabs();
         _rightPanelDirty = true;
         RefreshHud();
-        await Task.Delay(700);
+        await Task.Delay(350);
+        UpdateLayout();
+        await Task.Delay(600);
         SaveWindowPng(Path.Combine(outDir, "02-village-daylight.png"));
 
         // 3. Malam Jumat Kliwon at Kuburan RW 04 with Pocong, Kuntilanak & Dynamic 2D Lighting!

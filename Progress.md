@@ -36,3 +36,11 @@
 - Generated 4 original social media marketing illustrations via Rodin MCP (`GenerateImageWithGptImageFlare`) and composed 8 ready-to-publish marketing visuals (including 4 annotated live in-game screenshots) in `docs/marketing/` + `docs/marketing/SOCIAL-KIT.md`.
 - Built self-contained cross-platform installers for **Windows (`Setup.exe` via Inno Setup 6 + `portable.zip`)**, **Linux (`amd64.deb` + universal `.tar.gz`)**, and **macOS (`osx-arm64` & `osx-x64` `.app` bundles)** plus `SHA256SUMS.txt` and GitHub Actions workflow `.github/workflows/release.yml`.
 - Updated `README.md` and `README.id.md` with direct release download links and marketing gallery previews.
+
+### 2026-12-07 — `v1.1.0` Illustrated HD Graphics Upgrade & Title Menu Exit Button
+- Added `⏻ Keluar Game / Exit Game` and `▶ Lanjutkan Desa / Resume Village` controls to `TitleOverlayView`.
+- Upgraded isometric rendering to 2× HD (`128×64` seamless organic terrain variants, wildflowers, woodland canopies, coconut palms, swimming ducks, timber river bridges, zebra-crosswalked asphalt roads, cobblestone lanes, and 48 hand-inked `128×168` Nusantara structures with cast shadows).
+- Created `EntitySpriteAtlas` with hand-inked animated sprites for all 10 villager professions, 6 Nusantara spirits, 4 road-cruising Indonesian vehicles (*Angkot, Motor Ojek, Pikap Sayur, Becak*), soaring bird flocks, and detailed UFO + spotted cow.
+- Refreshed all live screenshots, social marketing cards, bilingual READMEs, and cross-platform `v1.1.0` installers.
+- Generated 9 transparent 4×2 isometric sprite sheets via Rodin MCP (`GenerateImageWithGptImageFlare`) and sliced 77 hand-painted PNG sprites (`tools/slice_rodin_sprites.py`, 1.86 MB embedded in `SimNdeso.Engine`) covering every building, farm, forest canopy, 10 villager professions, 6 Nusantara spirits, 4 village vehicles, UFO saucer, and spotted cow.
+- Visually verified all live screenshots & refreshed all 8 social media marketing cards in `docs/marketing/`.

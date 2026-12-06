@@ -5,154 +5,415 @@ using SimNdeso.Core.Models;
 namespace SimNdeso.Engine.Rendering;
 
 /// <summary>
-/// Pre-bakes all isometric terrain tiles, 16-state auto-tiled roads &amp; irrigation canals,
-/// and all 48 Nusantara buildings into Blitz.Net Texture2D sprites once at startup.
-/// Anchor for terrain tiles (64x48): diamond center is at (32, 16).
-/// Anchor for building sprites (64x84): diamond base center is at (32, 64).
+/// High-definition 2x pre-baked illustrated isometric sprite atlas (128x96 terrain slabs,
+/// 128x168 hand-inked Nusantara buildings, multi-variant organic meadows &amp; woodlands,
+/// crosswalked asphalt roads, cobblestone kampung lanes, and wooden river bridges).
+/// Inspired by illustrated architectural city-builder art (ref5/ref6/ref8/ref10).
 /// </summary>
 public sealed class VillageSpriteAtlas
 {
-    public const int TileTexW = 64;
-    public const int TileTexH = 48;
-    public const int TileAnchorX = 32;
-    public const int TileAnchorY = 16;
+    public const int TileTexW = 128;
+    public const int TileTexH = 96;
+    public const int TileAnchorX = 64;
+    public const int TileAnchorY = 32;
 
-    public const int BldgTexW = 64;
-    public const int BldgTexH = 84;
-    public const int BldgAnchorX = 32;
-    public const int BldgAnchorY = 64;
+    public const int BldgTexW = 144;
+    public const int BldgTexH = 176;
+    public const int BldgAnchorX = 72;
+    public const int BldgAnchorY = 134;
 
-    public readonly Dictionary<TerrainType, Texture2D> Terrains = [];
+    public readonly Dictionary<TerrainType, Texture2D[]> TerrainVariants = [];
     public readonly Texture2D[] DirtRoads = new Texture2D[16];
     public readonly Texture2D[] AsphaltRoads = new Texture2D[16];
     public readonly Texture2D[] IrrigationCanals = new Texture2D[16];
+    public readonly Texture2D[] ForestCanopies = new Texture2D[4];
+    public Texture2D BridgeEW = null!;
+    public Texture2D BridgeNS = null!;
     public readonly Dictionary<BuildingType, Texture2D> Buildings = [];
 
-    // Shared authentic Nusantara color palette
+    // Sunlit Nusantara Illustrated Palette (harmonized with ref5/ref8/ref10)
     private static readonly Color TeakDark = new(74, 48, 30);
-    private static readonly Color TeakMid = new(118, 78, 46);
-    private static readonly Color TeakLight = new(156, 108, 66);
-    private static readonly Color BambooLight = new(196, 169, 112);
-    private static readonly Color BambooDark = new(146, 120, 72);
-    private static readonly Color WallCream = new(235, 224, 200);
-    private static readonly Color WallCreamShade = new(202, 189, 164);
-    private static readonly Color RoofSokaL = new(198, 92, 54);
-    private static readonly Color RoofSokaR = new(154, 66, 38);
-    private static readonly Color RoofSokaBack = new(176, 78, 46);
-    private static readonly Color RoofRidge = new(232, 140, 88);
-    private static readonly Color LeafDark = new(34, 88, 44);
-    private static readonly Color LeafMid = new(54, 128, 62);
-    private static readonly Color LeafHi = new(96, 168, 76);
-    private static readonly Color GoldBrass = new(236, 188, 72);
-    private static readonly Color WaterTop = new(54, 146, 178);
-    private static readonly Color WaterDeep = new(36, 108, 142);
+    private static readonly Color TeakMid = new(126, 84, 48);
+    private static readonly Color TeakLight = new(168, 118, 72);
+    private static readonly Color BambooLight = new(210, 182, 122);
+    private static readonly Color BambooMid = new(178, 148, 92);
+    private static readonly Color BambooDark = new(138, 110, 64);
+    private static readonly Color WallCream = new(244, 235, 214);
+    private static readonly Color WallCreamShade = new(212, 200, 176);
+    private static readonly Color RoofSokaL = new(212, 98, 56);
+    private static readonly Color RoofSokaR = new(168, 72, 40);
+    private static readonly Color RoofSokaBack = new(186, 84, 48);
+    private static readonly Color RoofRidge = new(240, 152, 94);
+    private static readonly Color LeafDark = new(44, 108, 46);
+    private static readonly Color LeafMid = new(74, 154, 62);
+    private static readonly Color LeafHi = new(132, 198, 76);
+    private static readonly Color GoldBrass = new(242, 196, 76);
+    private static readonly Color WaterTop = new(58, 166, 208);
+    private static readonly Color WindowWarm = new(255, 218, 122);
+    private static readonly Color WindowSky = new(126, 196, 232);
+    private static readonly Color StoneLight = new(186, 178, 162);
+    private static readonly Color StoneDark = new(138, 130, 116);
 
     public VillageSpriteAtlas()
     {
         BakeTerrains();
-        BakeAutoTiles();
+        BakeForestCanopies();
+        BakeAutoTilesAndBridges();
         BakeAllBuildings();
+    }
+
+    public Texture2D GetTerrainVariant(TerrainType type, int gx, int gy)
+    {
+        var arr = TerrainVariants[type];
+        int h = Math.Abs(gx * 73 + gy * 31 + gx * gy * 7) % arr.Length;
+        return arr[h];
     }
 
     private void BakeTerrains()
     {
         var c = new IsoSpriteCanvas(TileTexW, TileTexH);
 
-        void BakeSlab(TerrainType kind, Color top, Color leftSkirt, Color rightSkirt, float noise, int skirtH = 12, Color? rim = null)
+        void BakeVariants(TerrainType kind, int count, Color top, Color leftSkirt, Color rightSkirt, float noise, int skirtH, Action<IsoSpriteCanvas, int>? decorate = null)
         {
-            c.Clear();
-            // Earth skirt for crisp 3D terrace depth
-            c.FillQuad(0, 16, 32, 32, 32, 32 + skirtH, 0, 16 + skirtH, leftSkirt);
-            c.FillQuad(32, 32, 64, 16, 64, 16 + skirtH, 32, 32 + skirtH, rightSkirt);
-            c.FillIsoDiamond(32, 16, 32, 16, top, (int)kind + 3, noise, rim);
-            Terrains[kind] = c.ToTexture($"Terrain_{kind}");
+            var arr = new Texture2D[count];
+            for (int v = 0; v < count; v++)
+            {
+                c.Clear();
+                // Earth/rock cliff terrace skirt with natural soil strata
+                c.FillQuad(0, 32, 64, 64, 64, 64 + skirtH, 0, 32 + skirtH, leftSkirt);
+                c.FillQuad(64, 64, 128, 32, 128, 32 + skirtH, 64, 64 + skirtH, rightSkirt);
+                // Soft darker soil bottom band
+                c.FillQuad(0, 32 + skirtH - 5, 64, 64 + skirtH - 5, 64, 64 + skirtH, 0, 32 + skirtH, IsoSpriteCanvas.Shade(leftSkirt, 0.82f));
+                c.FillQuad(64, 64 + skirtH - 5, 128, 32 + skirtH - 5, 128, 32 + skirtH, 64, 64 + skirtH, IsoSpriteCanvas.Shade(rightSkirt, 0.82f));
+
+                // Seamless sunlit diamond top (NO harsh dark grid border — matches ref5.png!)
+                c.FillIsoDiamond(64, 32, 64, 32, top, (int)kind * 19 + v * 7, noise);
+
+                // Soft sunlit grass lip hanging slightly over cliff front edges
+                c.DrawLine(2, 33, 64, 64, IsoSpriteCanvas.Shade(top, 0.88f), 2);
+                c.DrawLine(64, 64, 126, 33, IsoSpriteCanvas.Shade(top, 0.80f), 2);
+
+                decorate?.Invoke(c, v);
+                arr[v] = c.ToTexture($"Terrain_{kind}_{v}");
+            }
+            TerrainVariants[kind] = arr;
         }
 
-        BakeSlab(TerrainType.Grass, new(88, 146, 72), new(98, 76, 52), new(76, 56, 38), 0.08f, 12, new Color(76, 132, 62, 180));
-        BakeSlab(TerrainType.FertileSoil, new(96, 134, 64), new(84, 64, 42), new(64, 46, 30), 0.10f, 12, new Color(82, 118, 54, 180));
-        BakeSlab(TerrainType.Sand, new(202, 178, 124), new(146, 122, 82), new(118, 96, 62), 0.09f, 10);
-        BakeSlab(TerrainType.Highland, new(116, 132, 86), new(102, 92, 74), new(78, 70, 56), 0.11f, 14);
-        BakeSlab(TerrainType.Forest, new(62, 114, 58), new(74, 62, 42), new(56, 46, 32), 0.11f, 12);
-        BakeSlab(TerrainType.VolcanoSlope, new(104, 96, 94), new(78, 70, 68), new(58, 52, 50), 0.14f, 15);
+        // Lush sunlit meadow grass (ref5.png vibrant lawn + wildflower verge!)
+        BakeVariants(TerrainType.Grass, 4, new(124, 186, 86), new(134, 102, 68), new(102, 76, 48), 0.045f, 20, (cv, v) =>
+        {
+            if (v == 1) cv.DrawWildflowers(64, 32, 11);
+            else if (v == 2)
+            {
+                cv.DrawWildflowers(56, 30, 29);
+                // Small sunlit shrub tuft
+                cv.FillEllipse(84, 35, 7, 4, IsoSpriteCanvas.GroundShadow);
+                cv.FillCircle(81, 32, 5, LeafDark);
+                cv.FillCircle(80, 30, 4, LeafMid);
+                cv.FillCircle(79, 28, 2, LeafHi);
+            }
+            else if (v == 3)
+            {
+                // Subtle sunlit meadow grass blade strokes
+                for (int i = -24; i <= 24; i += 12)
+                {
+                    cv.DrawLine(64 + i, 32 + (i % 5), 62 + i, 28 + (i % 5), new(148, 206, 100));
+                    cv.DrawLine(64 + i, 32 + (i % 5), 66 + i, 29 + (i % 5), new(102, 162, 70));
+                }
+            }
+        });
 
-        // River water tile (recessed slightly)
-        c.Clear();
-        c.FillIsoDiamond(32, 18, 32, 16, WaterTop, 77, 0.08f, new Color(118, 198, 218, 150));
-        // Subtle water ripples
-        c.DrawLine(20, 16, 30, 16, new Color(158, 224, 238, 130));
-        c.DrawLine(34, 21, 45, 21, new Color(158, 224, 238, 120));
-        Terrains[TerrainType.River] = c.ToTexture("Terrain_River");
+        // Rich valley fertile soil near Kali Ndeso
+        BakeVariants(TerrainType.FertileSoil, 4, new(118, 174, 78), new(116, 88, 56), new(88, 66, 42), 0.055f, 20, (cv, v) =>
+        {
+            if (v is 1 or 3) cv.DrawWildflowers(64, 32, 43 + v * 9);
+        });
+
+        // Forest floor (dense canopies drawn cleanly on top in depth pass!)
+        BakeVariants(TerrainType.Forest, 4, new(96, 158, 72), new(108, 84, 54), new(82, 62, 40), 0.06f, 20);
+
+        // Warm riverside sandy shore
+        BakeVariants(TerrainType.Sand, 2, new(226, 202, 146), new(166, 140, 96), new(136, 112, 74), 0.06f, 18, (cv, v) =>
+        {
+            cv.FillCircle(52 + v * 14, 34, 3, StoneLight);
+            cv.FillCircle(76 - v * 10, 28, 2, StoneDark);
+        });
+
+        // Highland hillside with limestone boulders
+        BakeVariants(TerrainType.Highland, 4, new(132, 166, 92), new(136, 126, 106), new(106, 98, 82), 0.07f, 24, (cv, v) =>
+        {
+            if (v % 2 == 0)
+            {
+                cv.FillEllipse(64 + (v - 1) * 8, 34, 9, 5, IsoSpriteCanvas.GroundShadow);
+                cv.FillEllipse(62 + (v - 1) * 8, 31, 8, 5, StoneDark);
+                cv.FillEllipse(60 + (v - 1) * 8, 29, 6, 4, StoneLight);
+            }
+        });
+
+        // Volcano slope (Mt. Merapi dark basalt cliffs!)
+        BakeVariants(TerrainType.VolcanoSlope, 2, new(108, 102, 98), new(86, 78, 74), new(64, 58, 56), 0.09f, 26, (cv, v) =>
+        {
+            cv.FillTriangle(48, 34, 64, 18, 82, 34, new(88, 82, 78));
+            cv.FillTriangle(48, 34, 64, 18, 62, 34, new(126, 118, 112));
+            if (v == 1) cv.DrawLine(62, 22, 68, 34, new(236, 108, 48, 175), 2);
+        });
+
+        // Sparkling turquoise river water (ref5.png luminous blue-cyan stream!)
+        var riverVars = new Texture2D[4];
+        for (int v = 0; v < 4; v++)
+        {
+            c.Clear();
+            // Recessed water surface
+            c.FillQuad(0, 38, 64, 70, 64, 82, 0, 50, new(36, 118, 156));
+            c.FillQuad(64, 70, 128, 38, 128, 50, 64, 82, new(28, 98, 134));
+            c.FillIsoDiamond(64, 38, 64, 32, WaterTop, 90 + v * 11, 0.04f);
+            // Soft sunlit water ripples & current streaks
+            c.DrawLine(34 + v * 4, 34, 58 + v * 4, 34, new(168, 232, 248, 155), 2);
+            c.DrawLine(68 - v * 3, 44, 96 - v * 3, 44, new(168, 232, 248, 145), 2);
+            c.DrawLine(46, 26, 66, 26, new(186, 240, 252, 120), 1);
+
+            if (v == 1)
+            {
+                // Floating green lily pads!
+                c.FillEllipse(48, 38, 6, 3, new(72, 158, 68));
+                c.FillEllipse(58, 42, 5, 3, new(84, 174, 76));
+                c.SetPixel(58, 41, new(255, 196, 212));
+            }
+            else if (v == 2)
+            {
+                // Cute pair of white swimming ducks (ref5.png pond charm!)
+                DrawDuck(c, 54, 36);
+                DrawDuck(c, 74, 42);
+            }
+            riverVars[v] = c.ToTexture($"Terrain_River_{v}");
+        }
+        TerrainVariants[TerrainType.River] = riverVars;
     }
 
-    private void BakeAutoTiles()
+    private static void DrawDuck(IsoSpriteCanvas c, int x, int y)
+    {
+        c.DrawLine(x - 6, y + 3, x + 6, y + 3, new(196, 242, 252, 160));
+        c.FillEllipse(x, y, 5, 3, new(252, 250, 244));
+        c.FillCircle(x + 4, y - 3, 2, new(252, 250, 244));
+        c.SetPixel(x + 6, y - 3, new(242, 152, 42));
+    }
+
+    /// <summary>Pre-bakes 4 lush tropical forest canopy clusters for automatic organic woodland rendering.</summary>
+    private void BakeForestCanopies()
     {
         var c = new IsoSpriteCanvas(BldgTexW, BldgTexH);
-        const int cx = BldgAnchorX;
-        const int cy = BldgAnchorY;
+        for (int v = 0; v < 4; v++)
+        {
+            if (RodinSpriteLoader.TryLoad($"forest_{v}") is { } painted)
+            {
+                ForestCanopies[v] = painted;
+                continue;
+            }
+            c.Clear();
+            const int cx = BldgAnchorX, cy = BldgAnchorY;
+            if (v == 0)
+            {
+                c.DrawIllustratedTree(cx - 18, cy - 6, 20, 19, TeakDark, LeafDark, LeafMid, LeafHi);
+                c.DrawIllustratedTree(cx + 18, cy - 2, 18, 17, TeakDark, new(36, 98, 44), new(64, 144, 58), new(118, 188, 72));
+                c.DrawIllustratedTree(cx, cy + 8, 22, 20, TeakMid, LeafDark, LeafMid, LeafHi);
+            }
+            else if (v == 1)
+            {
+                c.DrawCoconutPalm(cx - 16, cy - 2, 44, -7);
+                c.DrawIllustratedTree(cx + 14, cy + 4, 20, 20, TeakDark, LeafDark, LeafMid, LeafHi);
+            }
+            else if (v == 2)
+            {
+                c.DrawIllustratedTree(cx - 12, cy - 4, 24, 22, TeakDark, new(32, 92, 42), new(58, 138, 54), new(116, 186, 70));
+                c.DrawCoconutPalm(cx + 18, cy + 6, 40, 8);
+            }
+            else
+            {
+                c.DrawIllustratedTree(cx, cy - 6, 22, 21, TeakDark, LeafDark, LeafMid, LeafHi, blossoms: true);
+                c.DrawIllustratedTree(cx - 20, cy + 6, 16, 15, TeakMid, LeafDark, LeafMid, LeafHi);
+                c.DrawIllustratedTree(cx + 22, cy + 5, 16, 15, TeakMid, LeafDark, LeafMid, LeafHi);
+            }
+            ForestCanopies[v] = c.ToTexture($"ForestCanopy_{v}");
+        }
+    }
+
+    private void BakeAutoTilesAndBridges()
+    {
+        var c = new IsoSpriteCanvas(BldgTexW, BldgTexH);
+        const int cx = BldgAnchorX, cy = BldgAnchorY;
 
         for (int mask = 0; mask < 16; mask++)
         {
-            // Dirt road
+            // 1. Cobblestone / Warm Earth Kampung Lane (ref8.webp golden village path!)
             c.Clear();
-            DrawAutoPath(c, cx, cy, mask, new Color(162, 126, 84), new Color(128, 96, 62), dashedCenter: false);
+            DrawAutoRoad(c, cx, cy, mask, new(216, 184, 124), new(166, 134, 82), isAsphalt: false);
             DirtRoads[mask] = c.ToTexture($"RoadDirt_{mask}");
 
-            // Asphalt road with clean white Indonesian road dashes
+            // 2. Crisp Slate Asphalt with Cream Sidewalks, Dashed Centerlines & Zebra Crosswalks (ref5/ref6!)
             c.Clear();
-            DrawAutoPath(c, cx, cy, mask, new Color(82, 88, 98), new Color(148, 152, 156), dashedCenter: true);
+            DrawAutoRoad(c, cx, cy, mask, new(92, 98, 108), new(220, 210, 186), isAsphalt: true);
             AsphaltRoads[mask] = c.ToTexture($"RoadAspal_{mask}");
 
-            // Stone irrigation canal with sparkling water
+            // 3. Stone-lined Sparkling Irrigation Canal
             c.Clear();
-            DrawAutoPath(c, cx, cy, mask, WaterTop, new Color(146, 142, 132), dashedCenter: false, isCanal: true);
+            DrawAutoCanal(c, cx, cy, mask);
             IrrigationCanals[mask] = c.ToTexture($"Canal_{mask}");
         }
+
+        // 4. Illustrated Timber & Stone River Bridges (EW & NS — ref5/ref8 charm!)
+        c.Clear();
+        DrawRiverBridge(c, cx, cy, eastWest: true);
+        BridgeEW = c.ToTexture("Bridge_EW");
+
+        c.Clear();
+        DrawRiverBridge(c, cx, cy, eastWest: false);
+        BridgeNS = c.ToTexture("Bridge_NS");
     }
 
-    private static void DrawAutoPath(IsoSpriteCanvas c, int cx, int cy, int mask, Color surface, Color curb, bool dashedCenter, bool isCanal = false)
+    private static void DrawAutoRoad(IsoSpriteCanvas c, int cx, int cy, int mask, Color surface, Color sidewalk, bool isAsphalt)
     {
-        // Isometric direction midpoints along tile edges:
-        // N=(x,y-1) -> top-right (+16,-8), E=(x+1,y) -> bottom-right (+16,+8),
-        // S=(x,y+1) -> bottom-left (-16,+8), W=(x-1,y) -> top-left (-16,-8)
-        int thick = isCanal ? 7 : 9;
-        c.FillIsoDiamond(cx, cy, 10, 5, curb);
-        c.FillIsoDiamond(cx, cy, 8, 4, surface);
+        int roadW = isAsphalt ? 20 : 17;
+        int curbW = isAsphalt ? 29 : 22;
 
-        if ((mask & 1) != 0) DrawArm(cx, cy, cx + 16, cy - 8); // N
-        if ((mask & 2) != 0) DrawArm(cx, cy, cx + 16, cy + 8); // E
-        if ((mask & 4) != 0) DrawArm(cx, cy, cx - 16, cy + 8); // S
-        if ((mask & 8) != 0) DrawArm(cx, cy, cx - 16, cy - 8); // W
+        // Center hub
+        c.FillIsoDiamond(cx, cy, curbW, curbW / 2, sidewalk);
+        c.FillIsoDiamond(cx, cy, roadW, roadW / 2, surface);
+
+        (int bit, int ex, int ey)[] arms =
+        [
+            (1, cx + 34, cy - 17), // N
+            (2, cx + 34, cy + 17), // E
+            (4, cx - 34, cy + 17), // S
+            (8, cx - 34, cy - 17)  // W
+        ];
+
+        // Sidewalk base pass first
+        foreach (var (bit, ex, ey) in arms)
+            if ((mask & bit) != 0)
+                c.DrawLine(cx, cy, ex, ey, sidewalk, curbW);
+
+        // Road surface pass on top
+        foreach (var (bit, ex, ey) in arms)
+            if ((mask & bit) != 0)
+                c.DrawLine(cx, cy, ex, ey, surface, roadW);
 
         if (mask == 0)
-            c.FillIsoDiamond(cx, cy, 12, 6, surface);
-
-        void DrawArm(int x0, int y0, int x1, int y1)
         {
-            c.DrawLine(x0, y0, x1, y1, curb, thick + 3);
-            c.DrawLine(x0, y0, x1, y1, surface, thick);
-            if (dashedCenter)
+            c.FillIsoDiamond(cx, cy, 26, 13, sidewalk);
+            c.FillIsoDiamond(cx, cy, 20, 10, surface);
+        }
+
+        // Count connections to detect intersections for Zebra Crosswalks!
+        int connCount = ((mask & 1) != 0 ? 1 : 0) + ((mask & 2) != 0 ? 1 : 0) + ((mask & 4) != 0 ? 1 : 0) + ((mask & 8) != 0 ? 1 : 0);
+
+        if (isAsphalt)
+        {
+            foreach (var (bit, ex, ey) in arms)
             {
-                int mx = (x0 + x1) / 2;
-                int my = (y0 + y1) / 2;
-                c.DrawLine((x0 + mx) / 2, (y0 + my) / 2, mx, my, new Color(240, 232, 200), 1);
+                if ((mask & bit) == 0) continue;
+                int mx = (cx + ex) / 2, my = (cy + ey) / 2;
+                if (connCount >= 3)
+                {
+                    // Crisp white Zebra Crosswalk stripes at junctions (ref5/ref6!)
+                    int px = -(ey - cy) / 8;
+                    int py = (ex - cx) / 8;
+                    for (int s = -2; s <= 2; s++)
+                    {
+                        int bx = mx + px * s;
+                        int by = my + py * s;
+                        c.DrawLine(bx - (ex - cx) / 10, by - (ey - cy) / 10, bx + (ex - cx) / 10, by + (ey - cy) / 10, new(244, 240, 226), 2);
+                    }
+                }
+                else
+                {
+                    // Clean white dashed centerline
+                    c.DrawLine((cx + mx) / 2, (cy + my) / 2, (mx + ex) / 2, (my + ey) / 2, new(244, 240, 224), 2);
+                }
             }
-            else if (isCanal)
+        }
+        else
+        {
+            // Warm cobblestone speckles along kampung dirt/cobble lane (ref8.webp!)
+            foreach (var (bit, ex, ey) in arms)
             {
-                c.DrawLine(x0, y0, x1, y1, new Color(138, 218, 238, 170), 2);
+                if ((mask & bit) == 0) continue;
+                for (int k = 1; k <= 3; k++)
+                {
+                    int px = cx + (ex - cx) * k / 4;
+                    int py = cy + (ey - cy) * k / 4;
+                    c.FillEllipse(px - 3, py, 4, 2, new(232, 204, 146));
+                    c.FillEllipse(px + 3, py + 2, 3, 2, new(196, 162, 104));
+                }
             }
         }
     }
+
+    private static void DrawAutoCanal(IsoSpriteCanvas c, int cx, int cy, int mask)
+    {
+        c.FillIsoDiamond(cx, cy, 20, 10, StoneLight);
+        c.FillIsoDiamond(cx, cy, 14, 7, WaterTop);
+
+        (int bit, int ex, int ey)[] arms =
+        [
+            (1, cx + 34, cy - 17), (2, cx + 34, cy + 17),
+            (4, cx - 34, cy + 17), (8, cx - 34, cy - 17)
+        ];
+        foreach (var (bit, ex, ey) in arms)
+            if ((mask & bit) != 0) c.DrawLine(cx, cy, ex, ey, StoneLight, 20);
+        foreach (var (bit, ex, ey) in arms)
+            if ((mask & bit) != 0)
+            {
+                c.DrawLine(cx, cy, ex, ey, WaterTop, 13);
+                c.DrawLine(cx, cy, ex, ey, new(156, 228, 246, 165), 3);
+            }
+    }
+
+    private static void DrawRiverBridge(IsoSpriteCanvas c, int cx, int cy, bool eastWest)
+    {
+        // Wooden plank deck + stone piers + timber handrails over river
+        int dx = eastWest ? 34 : 34;
+        int dy = eastWest ? 17 : -17;
+        // Shadow on water beneath bridge
+        c.DrawLine(cx - dx, cy - dy + 9, cx + dx, cy + dy + 9, new(18, 56, 78, 110), 22);
+        // Stone piers
+        c.FillIsoBox(cx - 12, cy + 8, 6, 3, 10, StoneLight, StoneLight, StoneDark, inked: true);
+        c.FillIsoBox(cx + 12, cy + 8, 6, 3, 10, StoneLight, StoneLight, StoneDark, inked: true);
+        // Timber deck
+        c.DrawLine(cx - dx, cy - dy, cx + dx, cy + dy, TeakDark, 24);
+        c.DrawLine(cx - dx, cy - dy, cx + dx, cy + dy, TeakLight, 20);
+        // Individual bridge planks
+        for (int i = -4; i <= 4; i++)
+        {
+            int px = cx + (dx * i) / 5;
+            int py = cy + (dy * i) / 5;
+            int nx = eastWest ? -6 : 6;
+            int ny = 4;
+            c.DrawLine(px - nx, py - ny, px + nx, py + ny, TeakDark);
+        }
+        // Wooden side railings
+        int ox = eastWest ? -8 : 8, oy = 5;
+        c.DrawWoodenFence(cx - dx + ox, cy - dy + oy, cx + dx + ox, cy + dy + oy, BambooLight, TeakDark);
+        c.DrawWoodenFence(cx - dx - ox, cy - dy - oy, cx + dx - ox, cy + dy - oy, BambooLight, TeakDark);
+    }
+
+    // ==================== ALL 48 ILLUSTRATED NUSANTARA BUILDINGS ====================
 
     private void BakeAllBuildings()
     {
         var c = new IsoSpriteCanvas(BldgTexW, BldgTexH);
-        const int cx = BldgAnchorX;
-        const int cy = BldgAnchorY;
+        const int cx = BldgAnchorX, cy = BldgAnchorY;
 
         foreach (BuildingType type in Enum.GetValues<BuildingType>())
         {
             if (type is BuildingType.None or BuildingType.JalanTanah or BuildingType.JalanAspal or BuildingType.SaluranIrigasi)
                 continue;
+
+            // Load hand-painted Rodin MCP GPT Image Flare sprite first (procedural HD fallback if missing)
+            if (RodinSpriteLoader.TryLoad($"bldg_{type}") is { } painted)
+            {
+                Buildings[type] = painted;
+                continue;
+            }
 
             c.Clear();
             DrawBuildingSprite(c, cx, cy, type);
@@ -162,443 +423,571 @@ public sealed class VillageSpriteAtlas
 
     private static void DrawBuildingSprite(IsoSpriteCanvas c, int cx, int cy, BuildingType type)
     {
-        // Soft ground contact shadow for buildings
-        if (type is not (BuildingType.Sawah or BuildingType.Jagung or BuildingType.Singkong or BuildingType.Cabai or BuildingType.Bawang or BuildingType.Tebu or BuildingType.LapanganBola or BuildingType.LapanganVoli or BuildingType.AlunAlun or BuildingType.KolamLele or BuildingType.KolamNila or BuildingType.Tambak or BuildingType.EmpangPemancingan))
-        {
-            c.FillIsoDiamond(cx + 2, cy + 1, 22, 11, new Color(16, 18, 14, 95));
-        }
-
         switch (type)
         {
-            // ========== PEMUKIMAN ==========
+            // ==================== ZONA PEMUKIMAN ====================
             case BuildingType.GubukBambu:
-                c.FillIsoBox(cx, cy, 14, 7, 11, BambooLight, BambooLight, BambooDark);
-                c.FillIsoPyramidRoof(cx, cy - 11, 17, 9, 10, new(156, 126, 72), new(122, 96, 52), new(138, 110, 62), BambooLight);
-                c.FillRect(cx - 8, cy - 6, 4, 6, TeakDark); // door
+                c.FillIsoDiamond(cx, cy, 46, 23, new(156, 178, 98, 170));
+                c.DrawWoodenFence(cx - 42, cy + 2, cx, cy + 22, BambooLight, TeakDark);
+                // Bamboo woven stilt hut
+                c.FillIsoBox(cx, cy - 2, 26, 13, 22, BambooLight, BambooLight, BambooDark, inked: true, castShadow: true);
+                // Woven gedek pattern
+                for (int y = cy - 20; y < cy; y += 5)
+                    c.DrawLine(cx - 24, y, cx - 2, y + 11, BambooMid);
+                c.DrawIsoDoor(cx - 18, cy - 11, 8, 13, false, TeakDark, TeakMid);
+                c.DrawIsoWindow(cx + 8, cy - 12, 9, 8, true, WindowWarm, TeakDark);
+                // Layered thatch rumbia roof
+                c.FillTiledPyramidRoof(cx, cy - 24, 33, 17, 22, new(176, 144, 82), new(138, 110, 60), new(156, 126, 72), BambooLight);
+                c.DrawIllustratedTree(cx + 34, cy - 4, 12, 11, TeakDark, LeafDark, LeafMid, LeafHi);
                 break;
 
             case BuildingType.RumahSederhana:
-                c.FillIsoDiamond(cx, cy, 24, 12, new(124, 138, 92, 160));
-                c.FillIsoBox(cx, cy, 17, 9, 13, WallCream, WallCream, WallCreamShade);
-                c.FillIsoPyramidRoof(cx, cy - 13, 21, 11, 13, RoofSokaL, RoofSokaR, RoofSokaBack, RoofRidge);
-                // Warm windows & door
-                c.FillRect(cx - 10, cy - 6, 4, 6, TeakDark);
-                c.FillRect(cx + 4, cy - 8, 5, 4, new(255, 212, 118));
-                c.FillRect(cx - 14, cy - 8, 3, 4, new(255, 212, 118));
+                // Cozy Javanese courtyard with potted plants & veranda (ref8/ref10!)
+                c.FillIsoDiamond(cx, cy, 52, 26, new(158, 182, 108, 185));
+                c.FillIsoDiamond(cx - 10, cy + 6, 20, 10, StoneLight); // front walkway
+                // Stone foundation plinth + plastered cream walls
+                c.FillIsoBox(cx + 2, cy - 2, 32, 16, 6, StoneLight, StoneLight, StoneDark, inked: true, castShadow: true);
+                c.FillIsoBox(cx + 2, cy - 8, 30, 15, 24, WallCream, WallCream, WallCreamShade, inked: true);
+                // Wooden porch columns & timber trim
+                c.DrawIsoDoor(cx - 16, cy - 18, 9, 15, false, TeakMid, TeakDark);
+                c.DrawIsoWindow(cx - 26, cy - 22, 8, 9, false, WindowWarm, TeakDark);
+                c.DrawIsoWindow(cx + 10, cy - 21, 11, 10, true, WindowWarm, TeakDark);
+                // Hand-tiled Genteng Soka Limasan roof!
+                c.FillTiledPyramidRoof(cx + 2, cy - 32, 38, 19, 25, RoofSokaL, RoofSokaR, RoofSokaBack, RoofRidge);
+                c.DrawIllustratedTree(cx - 38, cy - 4, 11, 10, TeakDark, LeafDark, LeafMid, LeafHi);
                 break;
 
             case BuildingType.RumahPermanen:
-                c.FillIsoDiamond(cx, cy, 26, 13, new(154, 152, 142, 200));
-                c.FillIsoBox(cx, cy, 19, 10, 14, new(218, 228, 226), new(226, 232, 228), new(186, 198, 196));
-                c.FillIsoBox(cx - 2, cy - 14, 14, 7, 11, new(228, 234, 232), new(216, 224, 222), new(176, 188, 186));
-                c.FillIsoPyramidRoof(cx - 2, cy - 25, 17, 9, 11, new(62, 126, 142), new(42, 92, 108), new(52, 108, 124), new(122, 186, 202));
-                // Glowing windows
-                c.FillRect(cx + 5, cy - 9, 5, 5, new(255, 220, 130));
-                c.FillRect(cx - 10, cy - 21, 5, 4, new(255, 220, 130));
-                c.FillRect(cx + 2, cy - 21, 4, 4, new(255, 220, 130));
+                c.FillIsoDiamond(cx, cy, 54, 27, new(192, 188, 174, 220));
+                c.DrawWoodenFence(cx - 48, cy + 2, cx, cy + 26, WallCream, StoneDark);
+                // 2-story modern Indonesian family home with teal roof
+                c.FillIsoBox(cx, cy - 2, 36, 18, 26, new(232, 238, 234), new(238, 242, 236), new(198, 206, 202), inked: true, castShadow: true);
+                c.FillIsoBox(cx - 4, cy - 28, 28, 14, 22, new(238, 244, 240), new(226, 234, 230), new(188, 198, 196), inked: true);
+                c.DrawIsoDoor(cx - 20, cy - 16, 10, 16, false, TeakDark, StoneDark);
+                c.DrawIsoWindow(cx + 8, cy - 18, 12, 11, true, WindowWarm, new(54, 92, 106));
+                c.DrawIsoWindow(cx - 22, cy - 42, 10, 10, false, WindowSky, new(54, 92, 106));
+                c.DrawIsoWindow(cx + 6, cy - 42, 10, 10, true, WindowWarm, new(54, 92, 106));
+                c.FillTiledPyramidRoof(cx - 4, cy - 50, 34, 17, 22, new(62, 134, 152), new(42, 98, 116), new(52, 116, 134), new(132, 202, 218));
+                // Little parked scooter outside
+                c.FillEllipse(cx + 28, cy + 12, 6, 3, new(218, 56, 48));
+                c.FillCircle(cx + 24, cy + 14, 2, IsoSpriteCanvas.InkDark);
+                c.FillCircle(cx + 32, cy + 12, 2, IsoSpriteCanvas.InkDark);
                 break;
 
             case BuildingType.RumahMewah:
-                c.FillIsoDiamond(cx, cy, 28, 14, new(178, 172, 158));
-                c.FillIsoBox(cx, cy, 22, 11, 16, new(246, 242, 232), new(242, 238, 226), new(208, 202, 188));
-                c.FillIsoBox(cx, cy - 16, 17, 9, 14, new(248, 244, 236), new(238, 234, 222), new(198, 192, 180));
-                c.FillIsoPyramidRoof(cx, cy - 30, 21, 11, 13, new(54, 86, 148), new(38, 62, 116), new(46, 74, 132), GoldBrass);
-                // Gold balcony trim & bright windows
-                c.DrawLine(cx - 17, cy - 16, cx, cy - 7, GoldBrass, 2);
-                c.DrawLine(cx, cy - 7, cx + 17, cy - 16, GoldBrass, 2);
-                c.FillRect(cx - 12, cy - 10, 5, 6, new(255, 228, 142));
-                c.FillRect(cx + 7, cy - 10, 5, 6, new(255, 228, 142));
-                c.FillRect(cx - 7, cy - 25, 5, 5, new(255, 228, 142));
-                c.FillRect(cx + 4, cy - 25, 5, 5, new(255, 228, 142));
+                // Grand juragan villa with marble yard, gold balcony & parked car!
+                c.FillIsoDiamond(cx, cy, 58, 29, new(214, 208, 192));
+                c.FillIsoDiamond(cx, cy, 52, 26, new(166, 198, 126));
+                c.FillIsoDiamond(cx - 10, cy + 8, 24, 12, new(224, 218, 204));
+                c.FillIsoBox(cx + 2, cy - 4, 40, 20, 30, new(252, 248, 238), new(248, 244, 232), new(214, 208, 194), inked: true, castShadow: true);
+                c.FillIsoBox(cx + 2, cy - 34, 32, 16, 26, new(252, 248, 240), new(244, 238, 226), new(206, 200, 186), inked: true);
+                // Golden classical balcony trim & tall arched windows
+                c.DrawLine(cx - 32, cy - 34, cx + 2, cy - 17, GoldBrass, 3);
+                c.DrawLine(cx + 2, cy - 17, cx + 36, cy - 34, GoldBrass, 3);
+                c.DrawIsoDoor(cx - 16, cy - 18, 12, 18, false, TeakDark, GoldBrass);
+                c.DrawIsoWindow(cx + 12, cy - 22, 13, 14, true, WindowWarm, GoldBrass);
+                c.DrawIsoWindow(cx - 22, cy - 52, 11, 12, false, WindowWarm, GoldBrass);
+                c.DrawIsoWindow(cx + 10, cy - 52, 11, 12, true, WindowWarm, GoldBrass);
+                c.FillTiledPyramidRoof(cx + 2, cy - 60, 38, 19, 25, new(56, 92, 158), new(38, 66, 122), new(48, 80, 140), GoldBrass);
+                // Parked silver sedan
+                c.FillIsoBox(cx - 28, cy + 15, 11, 5, 6, new(218, 224, 232), new(184, 192, 202), new(146, 154, 166));
+                c.DrawIllustratedTree(cx + 42, cy + 2, 12, 10, TeakDark, LeafDark, LeafMid, LeafHi);
                 break;
 
             case BuildingType.VillaPensiunan:
-                c.FillIsoDiamond(cx, cy, 28, 14, new(98, 152, 86));
-                // Turquoise garden pool
-                c.FillIsoDiamond(cx + 10, cy + 3, 9, 4, new(68, 198, 216));
-                c.FillIsoBox(cx - 4, cy - 2, 16, 8, 14, TeakLight, WallCream, WallCreamShade);
-                c.FillIsoPyramidRoof(cx - 4, cy - 16, 20, 10, 14, RoofSokaL, RoofSokaR, RoofSokaBack, GoldBrass);
-                c.DrawLushTree(cx - 20, cy + 2, 7, 6, TeakDark, LeafDark, LeafMid, LeafHi);
-                c.FillRect(cx - 10, cy - 10, 5, 5, new(255, 225, 140));
+                // Balinese/Javanese resort villa with sparkling swimming pool & palm!
+                c.FillIsoDiamond(cx, cy, 58, 29, new(126, 184, 96));
+                // Turquoise koi/swimming pool with stone coping
+                c.FillIsoDiamond(cx + 20, cy + 7, 20, 10, StoneLight);
+                c.FillIsoDiamond(cx + 20, cy + 7, 16, 8, new(68, 208, 228));
+                c.DrawLine(cx + 12, cy + 6, cx + 26, cy + 6, new(186, 246, 255), 2);
+                // Timber-and-cream pavilion
+                c.FillIsoBox(cx - 8, cy - 4, 30, 15, 26, TeakLight, WallCream, WallCreamShade, inked: true, castShadow: true);
+                c.DrawIsoDoor(cx - 22, cy - 16, 10, 15, false, TeakMid, TeakDark);
+                c.DrawIsoWindow(cx + 2, cy - 18, 12, 11, true, WindowWarm, TeakDark);
+                c.FillTiledPyramidRoof(cx - 8, cy - 30, 38, 19, 26, RoofSokaL, RoofSokaR, RoofSokaBack, GoldBrass);
+                c.DrawCoconutPalm(cx - 42, cy + 4, 42, -6);
+                c.DrawIllustratedTree(cx + 38, cy - 10, 11, 10, TeakDark, LeafDark, LeafMid, LeafHi, blossoms: true);
                 break;
 
-            // ========== USAHA ==========
+            // ==================== ZONA USAHA ====================
             case BuildingType.WarungKopi:
-                c.FillIsoDiamond(cx, cy, 24, 12, new(156, 138, 110));
-                c.FillIsoBox(cx, cy - 1, 16, 8, 12, TeakMid, TeakLight, TeakDark);
-                // Iconic Indonesian blue tarpaulin awning!
-                c.FillQuad(cx - 19, cy - 10, cx, cy - 1, cx, cy - 7, cx - 18, cy - 15, new(44, 116, 206));
-                c.FillIsoPyramidRoof(cx, cy - 13, 18, 9, 9, RoofSokaL, RoofSokaR, RoofSokaBack, RoofRidge);
-                c.FillCircle(cx - 5, cy - 5, 2, new(255, 236, 140)); // warm hanging bulb
+                c.FillIsoDiamond(cx, cy, 52, 26, new(194, 174, 136));
+                c.FillIsoBox(cx + 4, cy - 4, 30, 15, 24, TeakMid, TeakLight, TeakDark, inked: true, castShadow: true);
+                // Iconic blue-and-white striped Indonesian tarpaulin awning!
+                c.DrawStripedAwning(cx - 26, cy - 22, cx + 4, cy - 7, -14, 7, new(44, 122, 212), new(236, 242, 248), 6);
+                c.DrawIsoWindow(cx + 12, cy - 18, 12, 10, true, WindowWarm, TeakDark);
+                // Wooden coffee bench & steaming counter out front
+                c.FillIsoBox(cx - 22, cy + 10, 10, 5, 6, TeakLight, TeakMid, TeakDark);
+                c.FillCircle(cx - 8, cy - 12, 4, WindowWarm); // warm hanging bulb
+                c.FillTiledPyramidRoof(cx + 4, cy - 28, 36, 18, 20, RoofSokaL, RoofSokaR, RoofSokaBack, RoofRidge);
                 break;
 
             case BuildingType.Kelontong:
-                c.FillIsoBox(cx, cy, 18, 9, 15, WallCream, new(102, 166, 214), new(72, 126, 172));
-                c.FillIsoPyramidRoof(cx, cy - 15, 20, 10, 10, new(184, 72, 54), new(142, 52, 38), new(162, 62, 46), WallCream);
-                c.FillRect(cx - 12, cy - 8, 9, 6, new(255, 224, 136));
-                c.FillRect(cx + 4, cy - 9, 7, 5, new(232, 92, 64)); // red storefront sign
+                c.FillIsoDiamond(cx, cy, 52, 26, new(196, 188, 172));
+                c.FillIsoBox(cx, cy - 2, 34, 17, 28, WallCream, new(108, 176, 224), new(76, 136, 184), inked: true, castShadow: true);
+                c.DrawStripedAwning(cx - 34, cy - 18, cx, cy - 1, -10, 6, new(224, 74, 54), WallCream, 6);
+                c.DrawIsoWindow(cx - 24, cy - 12, 14, 10, false, WindowWarm, TeakDark);
+                c.DrawIsoWindow(cx + 10, cy - 18, 13, 11, true, WindowWarm, TeakDark);
+                c.FillTiledPyramidRoof(cx, cy - 30, 38, 19, 20, new(198, 76, 54), new(156, 56, 38), new(176, 66, 46), WallCream);
                 break;
 
             case BuildingType.Warteg:
-                c.FillIsoBox(cx, cy, 18, 9, 14, WallCream, new(62, 178, 158), new(42, 138, 122));
-                c.FillIsoPyramidRoof(cx, cy - 14, 20, 10, 10, RoofSokaL, RoofSokaR, RoofSokaBack, GoldBrass);
-                c.FillRect(cx - 12, cy - 9, 10, 6, new(255, 232, 162)); // glowing glass food vitrine
-                c.FillRect(cx + 3, cy - 10, 8, 3, new(255, 208, 64)); // WARTEG yellow sign
+                c.FillIsoDiamond(cx, cy, 52, 26, new(188, 186, 174));
+                c.FillIsoBox(cx, cy - 2, 34, 17, 26, WallCream, new(62, 188, 166), new(42, 148, 132), inked: true, castShadow: true);
+                // Iconic glowing glass food vitrine + yellow WARTEG signboard!
+                c.DrawIsoWindow(cx - 26, cy - 16, 18, 12, false, new(255, 232, 152), TeakDark);
+                c.FillQuad(cx + 4, cy - 26, cx + 30, cy - 39, cx + 30, cy - 30, cx + 4, cy - 17, new(252, 208, 56));
+                c.DrawIsoDoor(cx + 10, cy - 14, 9, 14, true, TeakMid, TeakDark);
+                c.FillTiledPyramidRoof(cx, cy - 28, 38, 19, 20, RoofSokaL, RoofSokaR, RoofSokaBack, GoldBrass);
                 break;
 
             case BuildingType.Bengkel:
-                c.FillIsoDiamond(cx, cy, 26, 13, new(118, 120, 122));
-                c.FillIsoBox(cx, cy, 19, 10, 14, new(138, 144, 152), new(156, 162, 168), new(112, 118, 126));
-                // Corrugated tin roof
-                c.FillQuad(cx - 21, cy - 13, cx, cy - 23, cx + 21, cy - 13, cx, cy - 3, new(132, 142, 156));
-                c.FillCircle(cx + 12, cy + 4, 3, new(36, 36, 40)); // spare tires
-                c.FillCircle(cx + 16, cy + 2, 3, new(36, 36, 40));
-                c.FillRect(cx - 12, cy - 9, 9, 8, new(46, 52, 62)); // open garage bay
+                c.FillIsoDiamond(cx, cy, 54, 27, new(154, 156, 160));
+                c.FillIsoBox(cx - 2, cy - 2, 36, 18, 26, new(156, 164, 174), new(174, 180, 188), new(126, 134, 144), inked: true, castShadow: true);
+                // Open dark garage bay + corrugated roof ribs
+                c.FillQuad(cx - 30, cy - 20, cx - 6, cy - 8, cx - 6, cy + 8, cx - 30, cy - 4, new(42, 46, 56));
+                c.FillQuad(cx - 42, cy - 24, cx - 2, cy - 44, cx + 38, cy - 24, cx - 2, cy - 4, new(134, 148, 166));
+                for (int r = -3; r <= 3; r++)
+                    c.DrawLine(cx - 2 + r * 8, cy - 40 + Math.Abs(r) * 3, cx - 2 + r * 8, cy - 8 - Math.Abs(r) * 2, new(102, 114, 130));
+                // Tire stacks outside!
+                c.FillCircle(cx + 26, cy + 12, 6, new(36, 38, 42)); c.FillCircle(cx + 26, cy + 12, 2, StoneLight);
+                c.FillCircle(cx + 34, cy + 8, 6, new(36, 38, 42)); c.FillCircle(cx + 34, cy + 8, 2, StoneLight);
                 break;
 
             case BuildingType.KonterHp:
-                c.FillIsoBox(cx, cy, 17, 9, 15, new(62, 184, 224), new(48, 148, 196), new(34, 112, 156));
-                // Mini signal tower on roof!
-                c.DrawLine(cx, cy - 15, cx, cy - 36, new(210, 220, 230), 2);
-                c.DrawLine(cx - 5, cy - 30, cx + 5, cy - 30, new(210, 220, 230));
-                c.FillCircle(cx, cy - 37, 2, new(88, 246, 220)); // WiFi beacon
-                c.FillRect(cx - 11, cy - 11, 8, 4, new(255, 236, 92)); // glowing neon sign
+                c.FillIsoDiamond(cx, cy, 52, 26, new(186, 194, 200));
+                c.FillIsoBox(cx, cy - 2, 32, 16, 28, new(72, 194, 234), new(54, 162, 212), new(38, 122, 168), inked: true, castShadow: true);
+                c.DrawIsoWindow(cx - 24, cy - 16, 15, 11, false, new(255, 240, 112), IsoSpriteCanvas.InkDark);
+                c.DrawIsoWindow(cx + 8, cy - 18, 13, 11, true, new(162, 246, 255), IsoSpriteCanvas.InkDark);
+                // Roof WiFi / Cellular mini-tower with glowing beacon!
+                c.DrawLine(cx, cy - 30, cx, cy - 72, new(216, 224, 232), 3);
+                c.DrawLine(cx - 10, cy - 58, cx + 10, cy - 58, new(216, 224, 232), 2);
+                c.DrawLine(cx - 7, cy - 66, cx + 7, cy - 66, new(216, 224, 232), 2);
+                c.FillCircle(cx, cy - 75, 5, new(86, 246, 224, 130));
+                c.FillCircle(cx, cy - 75, 3, new(186, 255, 248));
                 break;
 
             case BuildingType.TokoBangunan:
-                c.FillIsoDiamond(cx, cy, 27, 13, new(156, 142, 122));
-                c.FillIsoBox(cx - 4, cy - 2, 16, 8, 15, new(196, 122, 74), new(184, 108, 62), new(146, 82, 46));
-                // Sand & brick piles outside
-                c.FillTriangle(cx + 6, cy + 7, cx + 16, cy + 7, cx + 11, cy - 1, new(188, 162, 116));
-                c.FillRect(cx - 18, cy + 1, 7, 5, new(186, 76, 52));
+                c.FillIsoDiamond(cx, cy, 56, 28, new(184, 170, 146));
+                c.FillIsoBox(cx - 8, cy - 4, 30, 15, 28, new(206, 132, 82), new(196, 118, 68), new(156, 88, 52), inked: true, castShadow: true);
+                c.FillGableRoof(cx - 8, cy - 32, 34, 17, 16, RoofSokaL, WallCream, GoldBrass);
+                // Sand mound & red brick stack in yard
+                c.FillTriangle(cx + 12, cy + 16, cx + 36, cy + 16, cx + 24, cy - 2, new(208, 182, 132));
+                c.FillIsoBox(cx - 34, cy + 8, 10, 5, 9, new(196, 82, 54), new(176, 68, 44), new(142, 52, 34));
                 break;
 
             case BuildingType.BaksoMieAyam:
-                c.FillIsoDiamond(cx, cy, 24, 12, new(162, 146, 122));
-                c.FillIsoBox(cx + 3, cy - 2, 14, 7, 12, WallCream, new(224, 96, 74), new(184, 68, 52));
-                c.FillIsoPyramidRoof(cx + 3, cy - 14, 17, 9, 9, RoofSokaL, RoofSokaR, RoofSokaBack, GoldBrass);
+                c.FillIsoDiamond(cx, cy, 52, 26, new(196, 178, 146));
+                c.FillIsoBox(cx + 8, cy - 4, 28, 14, 24, WallCream, new(232, 104, 78), new(188, 72, 54), inked: true, castShadow: true);
+                c.FillTiledPyramidRoof(cx + 8, cy - 28, 33, 17, 20, RoofSokaL, RoofSokaR, RoofSokaBack, GoldBrass);
                 // Iconic blue-and-wood Gerobak Bakso cart out front!
-                c.FillIsoBox(cx - 12, cy + 3, 6, 3, 7, new(72, 152, 212), TeakLight, TeakMid);
-                c.FillRect(cx - 14, cy - 3, 4, 3, new(255, 232, 160));
+                c.FillIsoBox(cx - 22, cy + 8, 12, 6, 14, new(68, 158, 222), TeakLight, TeakMid, inked: true, castShadow: true);
+                c.DrawIsoWindow(cx - 31, cy - 3, 9, 7, false, WindowWarm, TeakDark);
+                c.FillCircle(cx - 28, cy + 14, 4, IsoSpriteCanvas.InkDark);
+                c.FillCircle(cx - 16, cy + 16, 4, IsoSpriteCanvas.InkDark);
                 break;
 
-            // ========== PERTANIAN ==========
+            // ==================== ZONA PERTANIAN ====================
             case BuildingType.Sawah:
-                c.FillIsoDiamond(cx, cy, 30, 15, new(84, 136, 62));
-                // Terraced reflective water strips & lush green paddy stalks
-                c.FillIsoDiamond(cx, cy, 26, 13, new(78, 156, 124));
-                for (int r = -10; r <= 10; r += 4)
-                    c.DrawLine(cx - 18 + Math.Abs(r), cy + r, cx + 18 - Math.Abs(r), cy + r, new(126, 198, 72), 2);
-                // Tiny wooden scarecrow (orang-orangan sawah)
-                c.DrawLine(cx + 8, cy - 10, cx + 8, cy, TeakDark, 1);
-                c.DrawLine(cx + 4, cy - 7, cx + 12, cy - 7, TeakDark, 1);
-                c.FillCircle(cx + 8, cy - 11, 2, BambooLight);
+                // Iconic Indonesian terraced flooded emerald sawah (ref5.png multifunctional farming!)
+                c.FillIsoDiamond(cx, cy, 62, 31, new(118, 162, 76));
+                // Reflective turquoise-green paddy water basin + bund ridges
+                c.FillIsoDiamond(cx, cy, 54, 27, new(76, 168, 136));
+                for (int r = -20; r <= 20; r += 6)
+                {
+                    int span = 44 - Math.Abs(r) * 2;
+                    if (span <= 4) continue;
+                    c.DrawLine(cx - span, cy + r, cx + span, cy + r, new(126, 208, 74), 3);
+                    c.DrawLine(cx - span, cy + r - 2, cx + span, cy + r - 2, new(166, 226, 92), 1);
+                }
+                // Charming wooden scarecrow (orang-orangan sawah) with caping hat!
+                c.DrawLine(cx + 16, cy - 20, cx + 16, cy + 2, TeakDark, 2);
+                c.DrawLine(cx + 8, cy - 13, cx + 24, cy - 13, TeakDark, 2);
+                c.FillRect(cx + 13, cy - 15, 6, 8, new(218, 74, 56));
+                c.FillTriangle(cx + 9, cy - 20, cx + 23, cy - 20, cx + 16, cy - 28, BambooLight);
                 break;
 
             case BuildingType.Jagung:
-                c.FillIsoDiamond(cx, cy, 29, 14, new(118, 92, 54));
-                for (int i = -14; i <= 14; i += 6)
+                c.FillIsoDiamond(cx, cy, 60, 30, new(142, 108, 62));
+                for (int row = -16; row <= 16; row += 8)
                 {
-                    c.DrawLine(cx + i, cy + 4 - Math.Abs(i) / 3, cx + i, cy - 7 - Math.Abs(i) / 4, LeafMid, 2);
-                    c.SetPixel(cx + i, cy - 6 - Math.Abs(i) / 4, GoldBrass);
+                    int sp = 38 - Math.Abs(row) * 2;
+                    for (int x = -sp; x <= sp; x += 10)
+                    {
+                        c.DrawLine(cx + x, cy + row + 3, cx + x, cy + row - 14, LeafMid, 3);
+                        c.FillCircle(cx + x + 2, cy + row - 8, 2, GoldBrass);
+                        c.SetPixel(cx + x, cy + row - 15, BambooLight);
+                    }
                 }
                 break;
 
             case BuildingType.Singkong:
-                c.FillIsoDiamond(cx, cy, 29, 14, new(112, 86, 56));
-                for (int i = -15; i <= 15; i += 7)
-                    c.FillCircle(cx + i, cy - 1 + (i % 2) * 3, 4, LeafMid);
+                c.FillIsoDiamond(cx, cy, 60, 30, new(134, 102, 64));
+                for (int row = -16; row <= 16; row += 8)
+                {
+                    int sp = 38 - Math.Abs(row) * 2;
+                    for (int x = -sp; x <= sp; x += 12)
+                    {
+                        c.FillCircle(cx + x, cy + row, 6, LeafDark);
+                        c.FillCircle(cx + x - 1, cy + row - 2, 5, LeafMid);
+                        c.FillCircle(cx + x - 2, cy + row - 3, 2, LeafHi);
+                    }
+                }
                 break;
 
             case BuildingType.Cabai:
-                c.FillIsoDiamond(cx, cy, 29, 14, new(106, 82, 54));
-                for (int i = -14; i <= 14; i += 6)
+                c.FillIsoDiamond(cx, cy, 60, 30, new(126, 94, 58));
+                for (int row = -16; row <= 16; row += 8)
                 {
-                    c.FillCircle(cx + i, cy + (i % 3), 3, LeafDark);
-                    c.SetPixel(cx + i, cy - 1 + (i % 3), new(238, 52, 42));
-                    c.SetPixel(cx + i + 1, cy + (i % 3), new(238, 52, 42));
+                    int sp = 38 - Math.Abs(row) * 2;
+                    for (int x = -sp; x <= sp; x += 11)
+                    {
+                        c.FillCircle(cx + x, cy + row, 5, LeafDark);
+                        c.FillCircle(cx + x - 1, cy + row - 1, 4, LeafMid);
+                        // Bright crimson Cabai Rawit clusters!
+                        c.FillCircle(cx + x - 2, cy + row, 2, new(244, 48, 38));
+                        c.FillCircle(cx + x + 2, cy + row - 1, 2, new(252, 82, 46));
+                    }
                 }
                 break;
 
             case BuildingType.Bawang:
-                c.FillIsoDiamond(cx, cy, 29, 14, new(114, 88, 62));
-                for (int i = -14; i <= 14; i += 5)
+                c.FillIsoDiamond(cx, cy, 60, 30, new(136, 104, 72));
+                for (int row = -16; row <= 16; row += 8)
                 {
-                    c.DrawLine(cx + i, cy + 2, cx + i, cy - 4, new(102, 178, 86), 1);
-                    c.FillCircle(cx + i, cy + 2, 2, new(184, 78, 128));
+                    int sp = 38 - Math.Abs(row) * 2;
+                    for (int x = -sp; x <= sp; x += 10)
+                    {
+                        c.FillCircle(cx + x, cy + row + 1, 3, new(192, 76, 134));
+                        c.DrawLine(cx + x, cy + row, cx + x - 2, cy + row - 9, LeafHi, 2);
+                        c.DrawLine(cx + x, cy + row, cx + x + 2, cy + row - 8, LeafMid, 2);
+                    }
                 }
                 break;
 
             case BuildingType.Tebu:
-                c.FillIsoDiamond(cx, cy, 29, 14, new(102, 92, 56));
-                for (int i = -16; i <= 16; i += 5)
+                c.FillIsoDiamond(cx, cy, 60, 30, new(124, 108, 64));
+                for (int row = -14; row <= 14; row += 7)
                 {
-                    c.DrawLine(cx + i, cy + 3, cx + i - 1, cy - 13, new(134, 188, 86), 2);
-                    c.DrawLine(cx + i - 1, cy - 13, cx + i + 2, cy - 16, LeafHi, 1);
+                    int sp = 38 - Math.Abs(row) * 2;
+                    for (int x = -sp; x <= sp; x += 9)
+                    {
+                        c.DrawLine(cx + x, cy + row + 3, cx + x - 2, cy + row - 24, new(146, 198, 86), 3);
+                        c.DrawLine(cx + x - 2, cy + row - 24, cx + x + 4, cy + row - 29, LeafHi, 2);
+                    }
                 }
                 break;
 
-            // ========== PETERNAKAN ==========
+            // ==================== ZONA PETERNAKAN ====================
             case BuildingType.Sapi:
             case BuildingType.Kambing:
             case BuildingType.Kerbau:
             case BuildingType.AyamKampung:
             case BuildingType.Bebek:
-                c.FillIsoDiamond(cx, cy, 28, 14, new(126, 148, 72));
-                // Wooden corral fence
-                c.DrawLine(cx - 24, cy, cx, cy + 12, TeakMid, 2);
-                c.DrawLine(cx, cy + 12, cx + 24, cy, TeakDark, 2);
-                // Little feed shed at back
-                c.FillIsoBox(cx - 6, cy - 6, 9, 5, 9, TeakMid, TeakLight, TeakDark);
-                c.FillIsoPyramidRoof(cx - 6, cy - 15, 11, 6, 6, BambooLight, BambooDark, BambooLight, WallCream);
-                // Distinct animal silhouettes
-                Color critter = type switch
-                {
-                    BuildingType.Sapi => new(242, 236, 224),
-                    BuildingType.Kambing => new(216, 198, 168),
-                    BuildingType.Kerbau => new(82, 84, 92),
-                    BuildingType.AyamKampung => new(224, 126, 48),
-                    _ => new(196, 212, 186)
-                };
-                int cr = type is BuildingType.AyamKampung or BuildingType.Bebek ? 2 : 4;
-                c.FillEllipse(cx + 8, cy + 1, cr + 1, cr, critter);
-                c.FillEllipse(cx - 2, cy + 5, cr + 1, cr, critter);
-                if (type == BuildingType.Sapi)
-                {
-                    c.SetPixel(cx + 8, cy + 1, new(54, 42, 34));
-                    c.SetPixel(cx - 1, cy + 5, new(54, 42, 34));
-                }
+                // Sunlit fenced pasture + timber barn + cute illustrated livestock (ref5.png farm!)
+                c.FillIsoDiamond(cx, cy, 58, 29, new(142, 192, 86));
+                c.DrawWoodenFence(cx - 50, cy, cx, cy - 25, WallCream, TeakMid);
+                c.DrawWoodenFence(cx, cy - 25, cx + 50, cy, WallCream, TeakMid);
+                // Timber barn shed in back corner
+                c.FillIsoBox(cx - 12, cy - 12, 18, 9, 18, TeakMid, new(156, 72, 48), new(124, 54, 36), inked: true, castShadow: true);
+                c.FillTiledPyramidRoof(cx - 12, cy - 30, 22, 11, 14, RoofSokaL, RoofSokaR, RoofSokaBack, BambooLight);
+                // Detailed grazing animals
+                DrawLivestockCritter(c, cx + 16, cy + 2, type);
+                DrawLivestockCritter(c, cx - 6, cy + 12, type);
+                DrawLivestockCritter(c, cx + 26, cy - 6, type);
+                c.DrawWoodenFence(cx - 50, cy, cx, cy + 25, WallCream, TeakMid);
+                c.DrawWoodenFence(cx, cy + 25, cx + 50, cy, WallCream, TeakMid);
                 break;
 
-            // ========== PERIKANAN ==========
+            // ==================== ZONA PERIKANAN ====================
             case BuildingType.EmpangPemancingan:
             case BuildingType.KolamLele:
             case BuildingType.KolamNila:
             case BuildingType.Tambak:
-                Color bank = type == BuildingType.Tambak ? new(156, 142, 108) : new(118, 134, 88);
-                Color water = type == BuildingType.KolamLele ? new(48, 122, 116) : new(46, 162, 194);
-                c.FillIsoDiamond(cx, cy, 30, 15, bank);
-                c.FillIsoDiamond(cx, cy, 24, 12, water, 11, 0.06f);
-                c.DrawLine(cx - 10, cy - 1, cx + 6, cy - 1, new(166, 234, 248, 145));
+                Color bank = type == BuildingType.Tambak ? new(186, 168, 126) : new(132, 172, 92);
+                Color water = type == BuildingType.KolamLele ? new(52, 146, 138) : new(52, 182, 214);
+                c.FillIsoDiamond(cx, cy, 60, 30, bank);
+                c.FillIsoDiamond(cx, cy, 48, 24, StoneLight);
+                c.FillIsoDiamond(cx, cy, 44, 22, water, 17, 0.04f);
+                c.DrawLine(cx - 18, cy - 2, cx + 14, cy - 2, new(182, 244, 255, 165), 2);
+                c.DrawLine(cx - 8, cy + 7, cx + 22, cy + 7, new(182, 244, 255, 145), 2);
                 if (type == BuildingType.EmpangPemancingan)
                 {
-                    // Charming bamboo saung hut over pond
-                    c.FillIsoBox(cx - 8, cy - 5, 8, 4, 8, BambooLight, BambooLight, BambooDark);
-                    c.FillIsoPyramidRoof(cx - 8, cy - 13, 10, 5, 7, RoofSokaL, RoofSokaR, RoofSokaBack, BambooLight);
+                    // Bamboo fishing pier & cozy saung gazebo!
+                    c.FillIsoBox(cx - 14, cy - 8, 16, 8, 15, BambooLight, BambooLight, BambooDark, inked: true);
+                    c.FillTiledPyramidRoof(cx - 14, cy - 23, 20, 10, 14, RoofSokaL, RoofSokaR, RoofSokaBack, BambooLight);
+                    c.FillRect(cx + 2, cy - 2, 14, 5, TeakLight); // wooden dock
+                    DrawDuck(c, cx + 16, cy + 8);
                 }
                 break;
 
-            // ========== SOSIAL & PEMERINTAHAN ==========
+            // ==================== ZONA SOSIAL & PEMERINTAHAN ====================
             case BuildingType.KantorKepalaDesa:
-                // Grand Javanese Joglo Pendopo!
-                c.FillIsoDiamond(cx, cy, 30, 15, new(176, 162, 138));
-                c.FillIsoBox(cx, cy, 24, 12, 5, new(196, 184, 162), new(166, 154, 134), new(136, 124, 106));
-                // Open Pendopo pillars + warm glowing interior
-                c.FillIsoBox(cx, cy - 5, 20, 10, 11, TeakDark, new(232, 184, 96, 210), new(192, 142, 68, 210));
-                c.FillRect(cx - 18, cy - 16, 3, 11, TeakDark);
-                c.FillRect(cx + 15, cy - 16, 3, 11, TeakDark);
-                c.FillRect(cx - 1, cy - 11, 3, 11, TeakDark);
-                // Iconic two-tiered Joglo roof!
-                c.FillIsoPyramidRoof(cx, cy - 16, 26, 13, 10, RoofSokaL, RoofSokaR, RoofSokaBack, RoofRidge);
-                c.FillIsoPyramidRoof(cx, cy - 24, 14, 7, 16, RoofSokaL, RoofSokaR, RoofSokaBack, GoldBrass);
-                // Flagpole (flag animated live in renderer!)
-                c.DrawLine(cx + 22, cy + 4, cx + 22, cy - 30, new(224, 224, 224), 2);
+                // Grand Javanese Joglo Pendopo Hall (hero landmark!)
+                c.FillIsoDiamond(cx, cy, 60, 30, new(206, 194, 168));
+                c.FillIsoDiamond(cx, cy, 52, 26, new(224, 214, 190));
+                // Stepped stone Pendopo plinth
+                c.FillIsoBox(cx, cy - 2, 46, 23, 9, StoneLight, new(216, 206, 186), StoneDark, inked: true, castShadow: true);
+                // Open carved teakwood colonnade with warm lantern-lit interior!
+                c.FillIsoBox(cx, cy - 11, 38, 19, 22, TeakDark, new(242, 194, 106, 225), new(202, 152, 74, 225), inked: true);
+                foreach (int px in new[] { -34, -18, 0, 18, 34 })
+                    c.FillRect(cx + px - 2, cy - 32, 4, 22, TeakDark);
+                // Iconic two-tiered steep Javanese Joglo terracotta roof with brass crown!
+                c.FillTiledPyramidRoof(cx, cy - 33, 50, 25, 20, RoofSokaL, RoofSokaR, RoofSokaBack, RoofRidge);
+                c.FillTiledPyramidRoof(cx, cy - 49, 28, 14, 34, RoofSokaL, RoofSokaR, RoofSokaBack, GoldBrass);
+                c.FillCircle(cx, cy - 84, 4, GoldBrass);
+                // Tall flagpole (Merah-Putih flag waves dynamically in SimNdesoGame!)
+                c.DrawLine(cx + 42, cy + 8, cx + 42, cy - 64, new(236, 236, 236), 3);
+                c.FillCircle(cx + 42, cy - 65, 3, GoldBrass);
                 break;
 
             case BuildingType.PosKamling:
-                c.FillIsoDiamond(cx, cy, 22, 11, new(142, 132, 108));
-                // Raised bamboo guard platform & posts
-                c.FillIsoBox(cx, cy, 13, 7, 5, BambooLight, BambooMid(), BambooDark);
-                c.FillRect(cx - 11, cy - 16, 2, 11, BambooDark);
-                c.FillRect(cx + 9, cy - 16, 2, 11, BambooDark);
-                c.FillRect(cx - 1, cy - 10, 2, 10, BambooDark);
-                // Hanging wooden Kentongan!
-                c.FillRect(cx - 5, cy - 14, 3, 6, TeakMid);
-                // Warm lantern glow
-                c.FillCircle(cx + 2, cy - 13, 3, new(255, 216, 98));
-                c.FillIsoPyramidRoof(cx, cy - 16, 16, 8, 9, RoofSokaL, RoofSokaR, RoofSokaBack, BambooLight);
+                c.FillIsoDiamond(cx, cy, 46, 23, new(176, 168, 142));
+                // Raised bamboo night-watch platform + front steps
+                c.FillIsoBox(cx, cy - 2, 24, 12, 10, BambooLight, BambooMid, BambooDark, inked: true, castShadow: true);
+                // 4 sturdy bamboo posts
+                c.FillRect(cx - 21, cy - 34, 4, 24, BambooDark);
+                c.FillRect(cx + 17, cy - 34, 4, 24, BambooDark);
+                c.FillRect(cx - 2, cy - 22, 4, 22, BambooDark);
+                // Hanging wooden Kentongan + glowing brass lantern!
+                c.FillRect(cx - 11, cy - 30, 6, 13, TeakMid);
+                c.StrokeRect(cx - 11, cy - 30, 6, 13, IsoSpriteCanvas.InkDark);
+                c.FillCircle(cx + 5, cy - 26, 6, new(255, 224, 118, 155));
+                c.FillCircle(cx + 5, cy - 26, 3, new(255, 248, 204));
+                c.FillTiledPyramidRoof(cx, cy - 34, 32, 16, 19, RoofSokaL, RoofSokaR, RoofSokaBack, BambooLight);
                 break;
 
             case BuildingType.BalaiWarga:
-                c.FillIsoDiamond(cx, cy, 28, 14, new(168, 158, 140));
-                c.FillIsoBox(cx, cy, 22, 11, 13, WallCream, WallCream, WallCreamShade);
-                c.FillIsoPyramidRoof(cx, cy - 13, 25, 13, 13, new(176, 98, 52), new(142, 74, 38), new(160, 86, 44), GoldBrass);
-                c.FillRect(cx - 14, cy - 8, 7, 5, new(255, 220, 128));
-                c.FillRect(cx + 7, cy - 8, 7, 5, new(255, 220, 128));
+                c.FillIsoDiamond(cx, cy, 56, 28, new(196, 188, 168));
+                c.FillIsoBox(cx, cy - 2, 42, 21, 26, WallCream, WallCream, WallCreamShade, inked: true, castShadow: true);
+                c.DrawIsoDoor(cx - 22, cy - 16, 11, 16, false, TeakMid, TeakDark);
+                c.DrawIsoWindow(cx - 34, cy - 18, 9, 10, false, WindowWarm, TeakDark);
+                c.DrawIsoWindow(cx + 10, cy - 18, 14, 11, true, WindowWarm, TeakDark);
+                c.FillTiledPyramidRoof(cx, cy - 28, 48, 24, 24, new(192, 106, 56), new(152, 82, 42), new(172, 94, 48), GoldBrass);
                 break;
 
             case BuildingType.LapanganBola:
-                c.FillIsoDiamond(cx, cy, 31, 15, new(66, 162, 76));
-                // White pitch boundary & center circle
-                c.DrawLine(cx - 25, cy, cx, cy - 12, WallCream);
-                c.DrawLine(cx, cy - 12, cx + 25, cy, WallCream);
-                c.DrawLine(cx + 25, cy, cx, cy + 12, WallCream);
-                c.DrawLine(cx, cy + 12, cx - 25, cy, WallCream);
-                c.DrawLine(cx - 12, cy + 6, cx + 12, cy - 6, WallCream);
-                c.FillCircle(cx, cy, 3, WallCream);
+                c.FillIsoDiamond(cx, cy, 62, 31, new(88, 186, 86));
+                c.StrokeIsoDiamond(cx, cy, 52, 26, WallCream, 2);
+                c.DrawLine(cx - 26, cy + 13, cx + 26, cy - 13, WallCream, 2);
+                c.StrokeEllipse(cx, cy, 12, 6, WallCream);
+                // Little white goalposts
+                c.DrawLine(cx - 42, cy - 5, cx - 42, cy - 14, WallCream, 2);
+                c.DrawLine(cx - 36, cy - 8, cx - 36, cy - 17, WallCream, 2);
+                c.DrawLine(cx - 42, cy - 14, cx - 36, cy - 17, WallCream, 2);
+                c.DrawLine(cx + 42, cy + 5, cx + 42, cy - 4, WallCream, 2);
+                c.DrawLine(cx + 36, cy + 8, cx + 36, cy - 1, WallCream, 2);
+                c.DrawLine(cx + 42, cy - 4, cx + 36, cy - 1, WallCream, 2);
                 break;
 
             case BuildingType.LapanganVoli:
-                c.FillIsoDiamond(cx, cy, 28, 14, new(196, 142, 82));
-                c.FillIsoDiamond(cx, cy, 22, 11, new(218, 162, 92));
-                // Net across center
-                c.DrawLine(cx - 10, cy + 4, cx + 10, cy - 6, WallCream, 2);
-                c.DrawLine(cx - 10, cy + 4, cx - 10, cy - 3, TeakDark, 1);
-                c.DrawLine(cx + 10, cy - 6, cx + 10, cy - 13, TeakDark, 1);
+                c.FillIsoDiamond(cx, cy, 58, 29, new(216, 164, 98));
+                c.FillIsoDiamond(cx, cy, 46, 23, new(232, 178, 108));
+                c.StrokeIsoDiamond(cx, cy, 44, 22, WallCream, 2);
+                // Volleyball net across center
+                c.DrawLine(cx - 20, cy + 10, cx - 20, cy - 10, TeakDark, 2);
+                c.DrawLine(cx + 20, cy - 10, cx + 20, cy - 30, TeakDark, 2);
+                c.FillQuad(cx - 20, cy - 8, cx + 20, cy - 28, cx + 20, cy - 18, cx - 20, cy + 2, new(246, 246, 240, 175));
                 break;
 
             case BuildingType.AlunAlun:
-                c.FillIsoDiamond(cx, cy, 31, 15, new(184, 174, 154));
-                c.FillIsoDiamond(cx, cy, 22, 11, new(84, 152, 78));
-                // Twin banyans & brass monument obelisk
-                c.DrawLushTree(cx - 14, cy + 1, 7, 6, TeakDark, LeafDark, LeafMid, LeafHi);
-                c.DrawLushTree(cx + 14, cy + 1, 7, 6, TeakDark, LeafDark, LeafMid, LeafHi);
-                c.FillIsoBox(cx, cy, 5, 3, 18, GoldBrass, WallCream, WallCreamShade);
-                c.FillCircle(cx, cy - 20, 3, GoldBrass);
+                // Iconic Javanese Alun-Alun square with stone walkways, central monument & twin banyans (ref5 park!)
+                c.FillIsoDiamond(cx, cy, 62, 31, new(212, 204, 184));
+                c.FillIsoDiamond(cx, cy, 48, 24, new(112, 182, 86));
+                c.DrawLine(cx - 46, cy, cx + 46, cy, StoneLight, 6);
+                c.DrawLine(cx, cy - 23, cx, cy + 23, StoneLight, 6);
+                c.FillIsoDiamond(cx, cy, 18, 9, StoneLight);
+                // Ornate brass Nusantara obelisk fountain
+                c.FillIsoBox(cx, cy, 10, 5, 34, GoldBrass, WallCream, WallCreamShade, inked: true, castShadow: true);
+                c.FillCircle(cx, cy - 38, 5, GoldBrass);
+                c.DrawIllustratedTree(cx - 32, cy + 2, 16, 14, TeakDark, LeafDark, LeafMid, LeafHi);
+                c.DrawIllustratedTree(cx + 32, cy + 2, 16, 14, TeakDark, LeafDark, LeafMid, LeafHi);
                 break;
 
-            // ========== PENDIDIKAN & AGAMA ==========
+            // ==================== ZONA PENDIDIKAN & AGAMA ====================
             case BuildingType.Sekolah:
-                c.FillIsoDiamond(cx, cy, 29, 14, new(182, 176, 162));
-                c.FillIsoBox(cx, cy, 22, 11, 14, WallCream, new(244, 232, 206), new(212, 198, 172));
-                c.FillIsoPyramidRoof(cx, cy - 14, 24, 12, 11, new(206, 68, 52), new(166, 48, 38), new(186, 58, 44), WallCream);
-                c.FillRect(cx - 14, cy - 9, 5, 5, new(142, 206, 238));
-                c.FillRect(cx - 6, cy - 6, 5, 5, new(142, 206, 238));
-                c.FillRect(cx + 6, cy - 9, 5, 5, new(142, 206, 238));
-                c.DrawLine(cx + 22, cy + 4, cx + 22, cy - 24, WallCream, 1);
+                c.FillIsoDiamond(cx, cy, 58, 29, new(206, 200, 184));
+                c.FillIsoBox(cx - 2, cy - 2, 42, 21, 26, WallCream, new(248, 238, 214), new(218, 206, 182), inked: true, castShadow: true);
+                c.DrawIsoWindow(cx - 34, cy - 18, 10, 10, false, WindowSky, TeakDark);
+                c.DrawIsoWindow(cx - 18, cy - 10, 10, 10, false, WindowSky, TeakDark);
+                c.DrawIsoWindow(cx + 10, cy - 16, 11, 10, true, WindowSky, TeakDark);
+                c.DrawIsoWindow(cx + 24, cy - 23, 10, 10, true, WindowSky, TeakDark);
+                c.FillTiledPyramidRoof(cx - 2, cy - 28, 46, 23, 22, new(218, 74, 56), new(176, 54, 40), new(196, 64, 48), WallCream);
+                c.DrawLine(cx + 42, cy + 6, cx + 42, cy - 52, WallCream, 2);
                 break;
 
             case BuildingType.Pesantren:
-                c.FillIsoDiamond(cx, cy, 29, 14, new(172, 184, 164));
-                c.FillIsoBox(cx - 3, cy, 20, 10, 15, WallCream, new(226, 240, 226), new(186, 208, 192));
-                c.FillIsoPyramidRoof(cx - 3, cy - 15, 22, 11, 10, new(42, 146, 86), new(28, 112, 66), new(36, 130, 76), GoldBrass);
-                c.DrawMosqueDome(cx - 3, cy - 26, 7, 6, new(28, 122, 72), new(48, 168, 98), new(96, 212, 136), GoldBrass);
+                c.FillIsoDiamond(cx, cy, 58, 29, new(192, 208, 184));
+                c.FillIsoBox(cx - 4, cy - 2, 40, 20, 30, WallCream, new(234, 246, 234), new(196, 218, 202), inked: true, castShadow: true);
+                c.DrawIsoDoor(cx - 20, cy - 16, 10, 16, false, new(42, 148, 86), GoldBrass);
+                c.DrawIsoWindow(cx + 8, cy - 20, 12, 11, true, WindowWarm, new(42, 148, 86));
+                c.FillTiledPyramidRoof(cx - 4, cy - 32, 44, 22, 18, new(48, 158, 94), new(32, 122, 72), new(40, 140, 84), GoldBrass);
+                c.DrawMosqueDome(cx - 4, cy - 54, 15, 13, new(28, 132, 78), new(52, 184, 108), new(108, 226, 148), GoldBrass);
                 break;
 
             case BuildingType.Musholla:
-                c.FillIsoDiamond(cx, cy, 24, 12, new(168, 174, 156));
-                c.FillIsoBox(cx, cy, 15, 8, 13, WallCream, new(234, 242, 232), new(196, 210, 196));
-                // Tiered Javanese Tajug roof
-                c.FillIsoPyramidRoof(cx, cy - 13, 18, 9, 9, new(48, 148, 92), new(34, 114, 70), new(42, 132, 82), GoldBrass);
-                c.FillIsoPyramidRoof(cx, cy - 21, 10, 5, 9, new(48, 148, 92), new(34, 114, 70), new(42, 132, 82), GoldBrass);
-                c.FillCircle(cx, cy - 31, 2, GoldBrass);
+                c.FillIsoDiamond(cx, cy, 50, 25, new(194, 204, 184));
+                c.FillIsoBox(cx, cy - 2, 28, 14, 24, WallCream, new(240, 248, 238), new(204, 218, 204), inked: true, castShadow: true);
+                c.DrawIsoDoor(cx - 16, cy - 15, 9, 14, false, new(46, 152, 92), GoldBrass);
+                c.DrawIsoWindow(cx + 8, cy - 16, 10, 9, true, WindowWarm, new(46, 152, 92));
+                // Traditional two-tiered Tajug roof!
+                c.FillTiledPyramidRoof(cx, cy - 26, 34, 17, 18, new(52, 162, 98), new(36, 124, 74), new(44, 142, 86), GoldBrass);
+                c.FillTiledPyramidRoof(cx, cy - 42, 20, 10, 18, new(52, 162, 98), new(36, 124, 74), new(44, 142, 86), GoldBrass);
+                c.FillCircle(cx, cy - 62, 3, GoldBrass);
                 break;
 
             case BuildingType.Masjid:
-                c.FillIsoDiamond(cx, cy, 30, 15, new(204, 206, 198));
-                c.FillIsoBox(cx - 2, cy, 21, 11, 17, WallCream, new(244, 248, 242), new(204, 214, 204));
-                // Grand emerald dome
-                c.DrawMosqueDome(cx - 2, cy - 22, 13, 11, new(24, 128, 76), new(44, 178, 106), new(102, 224, 148), GoldBrass);
-                // Minaret tower on right!
-                c.FillIsoBox(cx + 18, cy - 2, 5, 3, 30, WallCream, new(238, 244, 238), new(192, 202, 194));
-                c.DrawMosqueDome(cx + 18, cy - 34, 5, 4, new(24, 128, 76), new(44, 178, 106), new(102, 224, 148), GoldBrass);
-                // Arched warm doorway
-                c.FillRect(cx - 12, cy - 9, 6, 8, new(255, 224, 132));
-                c.FillRect(cx + 2, cy - 9, 6, 8, new(255, 224, 132));
+                // Grand Village Mosque with gleaming emerald dome, arches & tall minaret!
+                c.FillIsoDiamond(cx, cy, 60, 30, new(218, 222, 212));
+                c.FillIsoBox(cx - 6, cy - 2, 40, 20, 32, WallCream, new(248, 252, 246), new(210, 220, 210), inked: true, castShadow: true);
+                // Arched glowing colonnade windows
+                c.DrawIsoWindow(cx - 34, cy - 18, 10, 14, false, WindowWarm, new(36, 146, 86));
+                c.DrawIsoWindow(cx - 18, cy - 10, 10, 14, false, WindowWarm, new(36, 146, 86));
+                c.DrawIsoWindow(cx + 6, cy - 14, 12, 14, true, WindowWarm, new(36, 146, 86));
+                // Emerald central dome + gold trim
+                c.DrawMosqueDome(cx - 6, cy - 42, 24, 21, new(24, 134, 78), new(48, 188, 112), new(112, 232, 156), GoldBrass);
+                // Tall graceful Minaret on right!
+                c.FillIsoBox(cx + 34, cy - 4, 10, 5, 58, WallCream, new(244, 248, 244), new(198, 208, 200), inked: true, castShadow: true);
+                c.DrawLine(cx + 24, cy - 46, cx + 44, cy - 46, GoldBrass, 3);
+                c.DrawMosqueDome(cx + 34, cy - 66, 9, 8, new(24, 134, 78), new(48, 188, 112), new(112, 232, 156), GoldBrass);
                 break;
 
             case BuildingType.Tpq:
-                c.FillIsoBox(cx, cy, 16, 8, 12, WallCream, new(224, 242, 220), new(184, 208, 182));
-                c.FillIsoPyramidRoof(cx, cy - 12, 19, 10, 10, new(56, 166, 104), new(38, 128, 78), new(48, 146, 92), GoldBrass);
-                c.FillRect(cx - 8, cy - 7, 5, 5, new(255, 228, 140));
+                c.FillIsoDiamond(cx, cy, 50, 25, new(186, 208, 178));
+                c.FillIsoBox(cx, cy - 2, 30, 15, 22, WallCream, new(232, 246, 228), new(194, 216, 192), inked: true, castShadow: true);
+                c.DrawIsoDoor(cx - 16, cy - 14, 9, 13, false, TeakMid, TeakDark);
+                c.DrawIsoWindow(cx + 8, cy - 15, 10, 9, true, WindowWarm, new(52, 168, 104));
+                c.FillTiledPyramidRoof(cx, cy - 24, 35, 18, 19, new(62, 178, 112), new(42, 138, 84), new(52, 158, 98), GoldBrass);
                 break;
 
-            // ========== HIBURAN ==========
+            // ==================== ZONA HIBURAN ====================
             case BuildingType.PasarMalam:
-                c.FillIsoDiamond(cx, cy, 30, 15, new(134, 122, 112));
-                // Colorful carnival stalls (Ferris wheel Bianglala animated live in SimNdesoGame!)
-                c.FillIsoBox(cx - 12, cy + 2, 8, 4, 8, new(236, 76, 68), new(244, 226, 188), new(206, 186, 148));
-                c.FillIsoPyramidRoof(cx - 12, cy - 6, 10, 5, 6, new(236, 76, 68), new(246, 196, 62), new(236, 76, 68), WallCream);
-                c.FillIsoBox(cx + 12, cy + 3, 8, 4, 8, new(56, 152, 226), new(244, 226, 188), new(206, 186, 148));
-                c.FillIsoPyramidRoof(cx + 12, cy - 5, 10, 5, 6, new(56, 152, 226), new(246, 196, 62), new(56, 152, 226), WallCream);
-                // Ferris wheel A-frame base
-                c.DrawLine(cx - 6, cy, cx, cy - 24, GoldBrass, 2);
-                c.DrawLine(cx + 6, cy, cx, cy - 24, GoldBrass, 2);
+                c.FillIsoDiamond(cx, cy, 60, 30, new(166, 154, 138));
+                // Festive striped night-market booths!
+                c.FillIsoBox(cx - 24, cy + 4, 16, 8, 16, new(242, 82, 72), WallCream, WallCreamShade, inked: true, castShadow: true);
+                c.FillTiledPyramidRoof(cx - 24, cy - 12, 20, 10, 12, new(242, 82, 72), GoldBrass, new(242, 82, 72), WallCream, false);
+                c.FillIsoBox(cx + 24, cy + 6, 16, 8, 16, new(56, 158, 232), WallCream, WallCreamShade, inked: true, castShadow: true);
+                c.FillTiledPyramidRoof(cx + 24, cy - 10, 20, 10, 12, new(56, 158, 232), GoldBrass, new(56, 158, 232), WallCream, false);
+                // Bianglala Ferris wheel A-frame (wheel rotates live in SimNdesoGame!)
+                c.DrawLine(cx - 14, cy + 2, cx, cy - 48, GoldBrass, 4);
+                c.DrawLine(cx + 14, cy + 2, cx, cy - 48, GoldBrass, 4);
                 break;
 
             case BuildingType.OrganTunggal:
-                c.FillIsoDiamond(cx, cy, 26, 13, new(132, 126, 136));
-                c.FillIsoBox(cx, cy, 18, 9, 6, TeakMid, TeakLight, TeakDark);
-                // Stage canopy & speaker stacks
-                c.FillIsoBox(cx - 12, cy - 6, 4, 2, 12, new(44, 46, 56), new(58, 60, 72), new(34, 36, 44));
-                c.FillIsoBox(cx + 12, cy - 6, 4, 2, 12, new(44, 46, 56), new(58, 60, 72), new(34, 36, 44));
-                c.FillQuad(cx - 18, cy - 20, cx, cy - 28, cx + 18, cy - 20, cx, cy - 12, new(146, 72, 218));
+                c.FillIsoDiamond(cx, cy, 54, 27, new(156, 148, 162));
+                c.FillIsoBox(cx, cy - 2, 34, 17, 12, TeakMid, TeakLight, TeakDark, inked: true, castShadow: true);
+                c.FillIsoBox(cx - 24, cy - 14, 8, 4, 22, new(48, 50, 62), new(64, 68, 82), new(36, 38, 48), inked: true);
+                c.FillIsoBox(cx + 24, cy - 14, 8, 4, 22, new(48, 50, 62), new(64, 68, 82), new(36, 38, 48), inked: true);
+                c.FillQuad(cx - 36, cy - 40, cx, cy - 56, cx + 36, cy - 40, cx, cy - 24, new(156, 78, 226));
                 break;
 
             case BuildingType.Dangdutan:
-                c.FillIsoDiamond(cx, cy, 29, 14, new(118, 106, 124));
-                c.FillIsoBox(cx, cy, 21, 11, 8, new(62, 54, 78), new(82, 70, 102), new(46, 40, 62));
-                // Neon pink/gold stage truss
-                c.DrawLine(cx - 17, cy - 8, cx - 17, cy - 26, new(238, 84, 156), 2);
-                c.DrawLine(cx + 17, cy - 8, cx + 17, cy - 26, new(84, 232, 238), 2);
-                c.FillQuad(cx - 19, cy - 26, cx, cy - 34, cx + 19, cy - 26, cx, cy - 18, new(226, 62, 136));
-                c.FillCircle(cx - 6, cy - 22, 3, new(255, 224, 72));
-                c.FillCircle(cx + 6, cy - 22, 3, new(84, 238, 246));
+                c.FillIsoDiamond(cx, cy, 58, 29, new(138, 126, 148));
+                c.FillIsoBox(cx, cy - 2, 40, 20, 16, new(68, 58, 88), new(88, 76, 112), new(52, 44, 68), inked: true, castShadow: true);
+                c.DrawLine(cx - 34, cy - 18, cx - 34, cy - 52, new(242, 86, 162), 4);
+                c.DrawLine(cx + 34, cy - 18, cx + 34, cy - 52, new(86, 236, 246), 4);
+                c.FillQuad(cx - 38, cy - 52, cx, cy - 68, cx + 38, cy - 52, cx, cy - 36, new(232, 66, 142));
+                c.FillCircle(cx - 12, cy - 44, 5, new(255, 228, 78));
+                c.FillCircle(cx + 12, cy - 44, 5, new(86, 242, 248));
                 break;
 
-            // ========== ZONA ABU-ABU ==========
+            // ==================== ZONA ABU-ABU ====================
             case BuildingType.SabungAyam:
-                c.FillIsoDiamond(cx, cy, 26, 13, new(138, 108, 76));
-                c.FillEllipse(cx, cy, 16, 8, new(176, 132, 82));
-                c.FillEllipse(cx, cy, 12, 6, new(118, 86, 54));
-                c.FillCircle(cx - 4, cy, 2, new(224, 62, 44));
-                c.FillCircle(cx + 4, cy, 2, new(238, 214, 166));
+                c.FillIsoDiamond(cx, cy, 54, 27, new(158, 128, 88));
+                c.FillEllipse(cx, cy, 34, 17, BambooMid);
+                c.FillEllipse(cx, cy, 26, 13, new(126, 94, 58));
+                c.StrokeEllipse(cx, cy, 34, 17, IsoSpriteCanvas.InkDark);
+                c.FillCircle(cx - 8, cy, 4, new(226, 62, 44));
+                c.FillCircle(cx + 8, cy, 4, new(244, 224, 182));
                 break;
 
             case BuildingType.JudiIlegal:
-                c.FillIsoBox(cx, cy, 16, 8, 12, new(86, 68, 66), new(74, 58, 56), new(54, 42, 42));
-                c.FillIsoPyramidRoof(cx, cy - 12, 18, 9, 8, new(126, 44, 44), new(92, 30, 30), new(108, 36, 36), new(226, 62, 56));
-                c.FillCircle(cx - 6, cy - 6, 3, new(246, 54, 48)); // ominous red lantern
+                c.FillIsoDiamond(cx, cy, 50, 25, new(118, 102, 92));
+                c.FillIsoBox(cx, cy - 2, 30, 15, 22, new(96, 76, 74), new(82, 66, 64), new(62, 48, 48), inked: true, castShadow: true);
+                c.FillTiledPyramidRoof(cx, cy - 24, 34, 17, 16, new(138, 48, 48), new(102, 34, 34), new(118, 40, 40), new(236, 68, 62));
+                c.FillCircle(cx - 12, cy - 14, 5, new(252, 58, 52)); // red lantern
                 break;
 
             case BuildingType.Lokalisasi:
-                c.FillIsoDiamond(cx, cy, 26, 13, new(72, 58, 76));
-                c.FillIsoBox(cx, cy, 18, 9, 15, new(112, 64, 96), new(98, 54, 84), new(72, 38, 64));
-                c.FillIsoPyramidRoof(cx, cy - 15, 20, 10, 9, new(196, 48, 118), new(146, 32, 88), new(172, 40, 104), new(255, 112, 198));
-                c.FillRect(cx - 11, cy - 10, 6, 5, new(255, 96, 196));
-                c.FillRect(cx + 5, cy - 10, 6, 5, new(255, 96, 196));
+                c.FillIsoDiamond(cx, cy, 54, 27, new(88, 70, 92));
+                c.FillIsoBox(cx, cy - 2, 36, 18, 28, new(122, 72, 106), new(106, 60, 92), new(78, 42, 70), inked: true, castShadow: true);
+                c.DrawIsoWindow(cx - 22, cy - 18, 12, 10, false, new(255, 102, 198), IsoSpriteCanvas.InkDark);
+                c.DrawIsoWindow(cx + 10, cy - 18, 12, 10, true, new(255, 102, 198), IsoSpriteCanvas.InkDark);
+                c.FillTiledPyramidRoof(cx, cy - 30, 40, 20, 18, new(206, 52, 124), new(156, 36, 94), new(182, 44, 110), new(255, 122, 206));
                 break;
 
-            // ========== INFRASTRUKTUR & KERAMAT ==========
+            // ==================== INFRASTRUKTUR & KERAMAT ====================
             case BuildingType.LampuJalan:
-                c.FillIsoBox(cx, cy, 4, 2, 3, new(116, 122, 128), new(96, 102, 108), new(76, 82, 88));
-                c.DrawLine(cx, cy - 2, cx, cy - 30, new(82, 88, 96), 2);
-                c.DrawLine(cx, cy - 30, cx + 8, cy - 32, new(82, 88, 96), 2);
-                c.FillCircle(cx + 9, cy - 31, 4, new(255, 232, 124, 155));
-                c.FillCircle(cx + 9, cy - 31, 2, new(255, 248, 204));
+                // Elegant black iron village streetlamp with warm amber glass lantern!
+                c.FillEllipse(cx + 6, cy + 2, 12, 6, IsoSpriteCanvas.GroundShadow);
+                c.FillIsoBox(cx, cy, 8, 4, 6, StoneLight, StoneLight, StoneDark, inked: true);
+                c.DrawLine(cx, cy - 4, cx, cy - 58, new(58, 64, 72), 4);
+                c.DrawLine(cx, cy - 58, cx + 16, cy - 62, new(58, 64, 72), 3);
+                c.FillCircle(cx + 17, cy - 59, 9, new(255, 232, 124, 145));
+                c.FillCircle(cx + 17, cy - 59, 5, new(255, 248, 208));
                 break;
 
             case BuildingType.PohonBeringin:
-                // Iconic sprawling sacred Javanese Banyan tree with hanging aerial roots!
-                c.DrawLushTree(cx, cy + 2, 14, 15, TeakDark, new(24, 72, 38), new(42, 108, 54), new(76, 148, 68));
-                c.DrawLine(cx - 10, cy - 12, cx - 11, cy + 1, TeakMid);
-                c.DrawLine(cx + 9, cy - 11, cx + 10, cy + 2, TeakMid);
-                c.DrawLine(cx - 5, cy - 10, cx - 6, cy + 3, TeakDark);
+                // Iconic sprawling sacred Javanese Banyan with hanging aerial roots!
+                c.DrawIllustratedTree(cx, cy + 4, 28, 30, TeakDark, new(32, 86, 42), new(56, 134, 58), new(102, 178, 72));
+                // Hanging aerial roots
+                c.DrawLine(cx - 18, cy - 22, cx - 20, cy + 4, TeakMid, 2);
+                c.DrawLine(cx + 16, cy - 20, cx + 18, cy + 5, TeakMid, 2);
+                c.DrawLine(cx - 9, cy - 20, cx - 10, cy + 6, TeakDark, 2);
+                c.DrawLine(cx + 8, cy - 19, cx + 9, cy + 6, TeakDark, 2);
                 break;
 
             case BuildingType.KuburanKeramat:
-                // Iconic atmospheric Kuburan RW 04!
-                c.FillIsoDiamond(cx, cy, 29, 14, new(62, 88, 66));
-                // Mossy stone tombstones (nisan)
-                DrawNisan(c, cx - 10, cy - 2);
-                DrawNisan(c, cx + 3, cy - 5);
-                DrawNisan(c, cx + 11, cy + 3);
-                DrawNisan(c, cx - 4, cy + 5);
-                // Frangipani (Kamboja) blossom accents
-                c.FillCircle(cx - 15, cy - 8, 5, new(44, 92, 54));
-                c.SetPixel(cx - 16, cy - 9, new(255, 250, 224));
-                c.SetPixel(cx - 13, cy - 7, new(255, 250, 224));
-                c.SetPixel(cx + 6, cy + 6, new(255, 250, 224));
+                // Atmospheric Kuburan RW 04 with mossy Javanese nisan tombstones & Kamboja blossoms!
+                c.FillIsoDiamond(cx, cy, 58, 29, new(78, 118, 74));
+                DrawNisan(c, cx - 20, cy - 4);
+                DrawNisan(c, cx + 6, cy - 10);
+                DrawNisan(c, cx + 22, cy + 6);
+                DrawNisan(c, cx - 6, cy + 12);
+                // Frangipani Kamboja tree dropping white-gold blossoms!
+                c.DrawIllustratedTree(cx - 28, cy - 8, 16, 14, TeakDark, new(42, 92, 52), new(64, 124, 68), new(98, 158, 86), blossoms: true);
                 break;
         }
     }
 
-    private static Color BambooMid() => new(172, 144, 90);
+    private static void DrawLivestockCritter(IsoSpriteCanvas c, int x, int y, BuildingType type)
+    {
+        c.FillEllipse(x + 1, y + 4, 7, 3, IsoSpriteCanvas.GroundShadow);
+        switch (type)
+        {
+            case BuildingType.Sapi:
+                c.FillEllipse(x, y, 8, 5, new(246, 242, 232));
+                c.FillCircle(x - 2, y - 1, 2, new(52, 42, 36));
+                c.FillCircle(x + 3, y + 1, 2, new(52, 42, 36));
+                c.FillCircle(x + 8, y - 3, 4, new(246, 242, 232));
+                c.StrokeEllipse(x, y, 8, 5, IsoSpriteCanvas.InkSoft);
+                break;
+            case BuildingType.Kerbau:
+                c.FillEllipse(x, y, 9, 5, new(88, 92, 102));
+                c.FillCircle(x + 9, y - 3, 4, new(76, 80, 90));
+                c.DrawLine(x + 7, y - 6, x + 13, y - 8, WallCream, 2); // horns
+                break;
+            case BuildingType.Kambing:
+                c.FillEllipse(x, y, 6, 4, new(226, 210, 182));
+                c.FillCircle(x + 6, y - 3, 3, new(216, 198, 170));
+                break;
+            case BuildingType.AyamKampung:
+                c.FillCircle(x, y, 4, new(228, 126, 48));
+                c.SetPixel(x + 3, y - 3, new(238, 42, 42));
+                break;
+            default:
+                DrawDuck(c, x, y);
+                break;
+        }
+    }
 
     private static void DrawNisan(IsoSpriteCanvas c, int x, int y)
     {
-        c.FillIsoBox(x, y, 5, 2, 2, new(118, 126, 120), new(98, 106, 100), new(78, 86, 82), outline: false);
-        c.FillRect(x - 2, y - 9, 4, 7, new(156, 166, 160));
-        c.FillRect(x - 1, y - 11, 2, 2, new(178, 188, 182));
+        c.FillEllipse(x + 4, y + 3, 9, 4, IsoSpriteCanvas.GroundShadow);
+        c.FillIsoBox(x, y, 10, 5, 4, new(138, 146, 140), new(118, 126, 120), new(92, 100, 96), inked: true);
+        c.FillRect(x - 4, y - 16, 8, 13, new(166, 176, 170));
+        c.StrokeRect(x - 4, y - 16, 8, 13, IsoSpriteCanvas.InkSoft);
+        c.FillCircle(x, y - 18, 3, new(186, 196, 190));
     }
 }

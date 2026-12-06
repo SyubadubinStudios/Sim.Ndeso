@@ -14,16 +14,18 @@ using SimNdeso.Engine.Rendering;
 namespace SimNdeso.Engine;
 
 /// <summary>
-/// Blitz.Net 2D isometric game host for Sim Ndeso.
-/// Features frustum-culled depth-sorted rendering, pre-baked architectural sprites,
-/// dynamic Blitz.Net LightingSystem (streetlamps, mosques, Pasar Malam, ghostly auras, UFO beam),
-/// PostProcessor (bloom + atmospheric vignette), procedural particles, and Pelog Gamelan audio.
+/// Blitz.Net 2D isometric game host for Sim Ndeso (v1.1 Illustrated HD Graphics Engine).
+/// Renders 128x64 seamless sunlit meadows, lush woodland canopies, timber river bridges,
+/// crosswalked asphalt roads, 48 hand-inked 128x168 Nusantara structures, detailed walking
+/// villagers, cruising Angkot/Motor/Pikap/Becak traffic, soaring bird flocks, glowing
+/// Nusantara spirits, UFO tractor beams, dynamic 2D lighting, and Pelog Gamelan audio.
 /// </summary>
 public sealed class SimNdesoGame : Game
 {
     public VillageSimulation Simulation { get; }
     public VillageAudioEngine Audio { get; }
     public VillageSpriteAtlas Atlas { get; private set; } = null!;
+    public EntitySpriteAtlas Entities { get; private set; } = null!;
 
     // Interaction state shared cleanly with the Avalonia HUD
     public ToolMode ActiveTool { get; set; } = ToolMode.Build;
@@ -36,19 +38,19 @@ public sealed class SimNdesoGame : Game
     public bool ShowFloatingToast { get; set; } = true;
 
     public event Action<int, int>? TileClicked;
-    public event Action<string, string, bool>? ActionFeedback; // (idMsg, enMsg, isError)
+    public event Action<string, string, bool>? ActionFeedback;
 
     // Blitz.Net graphics subsystems
     private readonly LightingSystem _lighting = new() { Downscale = 2, ShadowBins = 240, ShadowSoftness = 2 };
     private readonly PostProcessor _post = new();
     private readonly BloomEffect _bloom = new() { Threshold = 0.84f, Intensity = 0.24f, Radius = 3, Passes = 1 };
-    private readonly VignetteEffect _vignette = new() { Strength = 0.28f, Radius = 0.84f };
+    private readonly VignetteEffect _vignette = new() { Strength = 0.24f, Radius = 0.85f };
 
-    // Pre-allocated light pool (zero per-frame GC allocation!)
+    // Pre-allocated light pool (zero per-frame GC allocation)
     private readonly PointLight2D[] _pointLightPool = new PointLight2D[48];
-    private readonly SpotLight2D _ufoBeamLight = new() { Radius = 195f, ConeAngle = 0.50f, Color = new Color(82, 245, 168), Intensity = 1.05f, CastShadows = false };
+    private readonly SpotLight2D _ufoBeamLight = new() { Radius = 310f, ConeAngle = 0.50f, Color = new Color(82, 245, 168), Intensity = 1.05f, CastShadows = false };
 
-    // Lightweight pooled weather/ambient particles (rain, fireflies, smoke, confetti, embers)
+    // Pooled weather & ambient particles
     private struct AmbientParticle
     {
         public Vector2 Pos;
@@ -61,10 +63,31 @@ public sealed class SimNdesoGame : Game
     private readonly AmbientParticle[] _particles = new AmbientParticle[180];
     private int _particleCursor;
 
-    // Camera dragging & zoom
+    // Pooled road-cruising Indonesian village vehicles (Angkot, Ojek, Pikap Sayur, Becak!)
+    private struct RoadVehicle
+    {
+        public bool Active;
+        public VillageVehicleKind Kind;
+        public float X, Y;
+        public int TargetX, TargetY;
+        public int PrevX, PrevY;
+        public float Speed;
+    }
+    private readonly RoadVehicle[] _vehicles = new RoadVehicle[14];
+
+    // Pooled gliding bird flock (ref5.png overhead sky wildlife!)
+    private struct SkyBird
+    {
+        public Vector2 Pos;
+        public Vector2 Vel;
+        public float FlapPhase;
+    }
+    private readonly SkyBird[] _birds = new SkyBird[10];
+
+    // Camera dragging & zoom (calibrated for crisp 128x64 HD tiles)
     private bool _draggingCamera;
     private Vector2 _lastMouse;
-    private float _targetZoom = 1.15f;
+    private float _targetZoom = 0.72f;
     private float _animClock;
 
     // Cached minimap framebuffer (72x72 -> 2px per tile)
@@ -78,7 +101,7 @@ public sealed class SimNdesoGame : Game
             Width = 1040,
             Height = 640,
             FixedUpdateHz = 60,
-            ClearColor = new Color(22, 26, 30)
+            ClearColor = new Color(42, 68, 56)
         })
     {
         Simulation = simulation ?? new VillageSimulation();
@@ -94,9 +117,11 @@ public sealed class SimNdesoGame : Game
     protected override void Initialize()
     {
         Atlas = new VillageSpriteAtlas();
+        Entities = new EntitySpriteAtlas();
         CenterCameraOnTile(18, 16);
         Camera.Zoom = _targetZoom;
         Camera.PixelSnap = true;
+        SeedVehiclesAndBirds();
         RefreshMinimap();
     }
 
@@ -107,17 +132,141 @@ public sealed class SimNdesoGame : Game
 
     public void ZoomBy(float delta)
     {
-        _targetZoom = Math.Clamp(_targetZoom + delta, 0.58f, 2.25f);
+        _targetZoom = Math.Clamp(_targetZoom + delta, 0.36f, 1.55f);
     }
 
     public void TriggerShake(float strength = 7f, float duration = 0.45f) => Camera.Shake(strength, duration);
+
+    public void ResetAmbientTraffic() => SeedVehiclesAndBirds();
+
+    private void SeedVehiclesAndBirds()
+    {
+        // Spawn soaring daytime bird flock over Kali Ndeso
+        Vector2 origin = IsoMath.GridToWorld(12, 12, 4);
+        for (int i = 0; i < _birds.Length; i++)
+        {
+            _birds[i] = new SkyBird
+            {
+                Pos = origin + new Vector2((i - 5) * 34f, MathF.Abs(i - 5) * 14f - 180f),
+                Vel = new Vector2(44f, 18f),
+                FlapPhase = i * 0.7f
+            };
+        }
+
+        // Seed vehicles onto existing road tiles
+        var roads = new List<(int X, int Y)>();
+        for (int y = 0; y < Simulation.MapSize; y++)
+            for (int x = 0; x < Simulation.MapSize; x++)
+                if (IsRoadTile(x, y))
+                    roads.Add((x, y));
+
+        for (int i = 0; i < _vehicles.Length; i++)
+        {
+            if (roads.Count == 0) { _vehicles[i].Active = false; continue; }
+            var r = roads[(i * 7 + 3) % roads.Count];
+            _vehicles[i] = new RoadVehicle
+            {
+                Active = true,
+                Kind = (VillageVehicleKind)(i % 4),
+                X = r.X,
+                Y = r.Y,
+                TargetX = r.X,
+                TargetY = r.Y,
+                PrevX = r.X,
+                PrevY = r.Y,
+                Speed = (i % 4) switch
+                {
+                    1 => 3.2f, // Motor Ojek fast!
+                    0 => 2.5f, // Angkot
+                    2 => 2.2f, // Pikap Sayur
+                    _ => 1.45f // Becak leisurely
+                }
+            };
+            PickNextRoadTile(ref _vehicles[i]);
+        }
+    }
+
+    private bool IsRoadTile(int x, int y)
+    {
+        if (!Simulation.InBounds(x, y)) return false;
+        var b = Simulation.GetTile(x, y).Building;
+        return b is BuildingType.JalanAspal or BuildingType.JalanTanah;
+    }
+
+    private void PickNextRoadTile(ref RoadVehicle v)
+    {
+        int cx = Math.Clamp((int)MathF.Round(v.X), 0, Simulation.MapSize - 1);
+        int cy = Math.Clamp((int)MathF.Round(v.Y), 0, Simulation.MapSize - 1);
+        Span<(int X, int Y)> dirs = [(cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)];
+        Span<(int X, int Y)> valid = stackalloc (int, int)[4];
+        int count = 0;
+
+        for (int i = 0; i < 4; i++)
+        {
+            if (IsRoadTile(dirs[i].X, dirs[i].Y) && (dirs[i].X != v.PrevX || dirs[i].Y != v.PrevY))
+                valid[count++] = dirs[i];
+        }
+
+        if (count == 0)
+        {
+            // Dead end: turn around
+            for (int i = 0; i < 4; i++)
+                if (IsRoadTile(dirs[i].X, dirs[i].Y))
+                    valid[count++] = dirs[i];
+        }
+
+        if (count > 0)
+        {
+            var next = valid[Random.Shared.Next(count)];
+            v.PrevX = cx;
+            v.PrevY = cy;
+            v.TargetX = next.X;
+            v.TargetY = next.Y;
+        }
+    }
+
+    private void UpdateVehiclesAndBirds(float dt)
+    {
+        float simDt = dt * Math.Max(0.4f, SimulationSpeed);
+        for (int i = 0; i < _vehicles.Length; i++)
+        {
+            ref var v = ref _vehicles[i];
+            if (!v.Active) continue;
+            float dx = v.TargetX - v.X;
+            float dy = v.TargetY - v.Y;
+            float d2 = dx * dx + dy * dy;
+            if (d2 < 0.015f)
+            {
+                v.X = v.TargetX;
+                v.Y = v.TargetY;
+                PickNextRoadTile(ref v);
+            }
+            else
+            {
+                float d = MathF.Sqrt(d2);
+                float step = v.Speed * simDt;
+                v.X += (dx / d) * MathF.Min(step, d);
+                v.Y += (dy / d) * MathF.Min(step, d);
+            }
+        }
+
+        // Gliding birds loop lazily across the sky
+        Rect vis = Camera.VisibleBounds;
+        for (int i = 0; i < _birds.Length; i++)
+        {
+            _birds[i].Pos += _birds[i].Vel * dt;
+            _birds[i].FlapPhase += dt * 7.5f;
+            if (_birds[i].Pos.X > vis.Right + 500f)
+                _birds[i].Pos = new Vector2(vis.X - 420f - i * 18f, vis.Y + 80f + (i % 5) * 42f);
+        }
+    }
 
     protected override void Update(in GameTime time)
     {
         float dt = time.Delta;
         _animClock += dt;
 
-        // 1. Camera controls (WASD / Arrows + right/middle mouse drag + wheel zoom)
+        // 1. Camera controls (WASD / Arrows + right/middle drag + scroll zoom)
         Vector2 pan = Vector2.Zero;
         if (Input.IsDown(Keys.W) || Input.IsDown(Keys.Up)) pan.Y -= 1f;
         if (Input.IsDown(Keys.S) || Input.IsDown(Keys.Down)) pan.Y += 1f;
@@ -125,7 +274,7 @@ public sealed class SimNdesoGame : Game
         if (Input.IsDown(Keys.D) || Input.IsDown(Keys.Right)) pan.X += 1f;
 
         if (pan.LengthSquared() > 0.01f)
-            Camera.Position += Vector2.Normalize(pan) * (460f / Camera.Zoom) * dt;
+            Camera.Position += Vector2.Normalize(pan) * (620f / Camera.Zoom) * dt;
 
         if (Input.IsPressed(MouseButton.Right) || Input.IsPressed(MouseButton.Middle))
         {
@@ -143,13 +292,13 @@ public sealed class SimNdesoGame : Game
         }
 
         if (MathF.Abs(Input.WheelDelta) > 0.001f)
-            _targetZoom = Math.Clamp(_targetZoom + Input.WheelDelta * 0.11f, 0.58f, 2.25f);
+            _targetZoom = Math.Clamp(_targetZoom + Input.WheelDelta * 0.08f, 0.36f, 1.55f);
 
         Camera.Zoom += (_targetZoom - Camera.Zoom) * MathF.Min(1f, dt * 11f);
         ClampCamera();
         Camera.Update(dt);
 
-        // Quick hotkeys directly in viewport
+        // Quick hotkeys
         if (Input.IsPressed(Keys.K))
         {
             Simulation.RingKentonganRonda();
@@ -175,10 +324,11 @@ public sealed class SimNdesoGame : Game
             TileClicked?.Invoke(hx, hy);
         }
 
-        // 3. Advance village simulation
+        // 3. Advance village simulation + living traffic/wildlife
         if (!Paused && SimulationSpeed > 0f)
         {
             Simulation.Step(dt * SimulationSpeed);
+            UpdateVehiclesAndBirds(dt);
         }
 
         // 4. Drain procedural audio cues
@@ -243,11 +393,11 @@ public sealed class SimNdesoGame : Game
         Vector2 topP = IsoMath.GridToWorld(0, 0, 2);
         Vector2 botP = IsoMath.GridToWorld(Simulation.MapSize - 1, Simulation.MapSize - 1, 2);
         Camera.Position = new Vector2(
-            Math.Clamp(Camera.Position.X, minP.X - 80f, maxP.X + 80f),
-            Math.Clamp(Camera.Position.Y, topP.Y - 60f, botP.Y + 60f));
+            Math.Clamp(Camera.Position.X, minP.X - 140f, maxP.X + 140f),
+            Math.Clamp(Camera.Position.Y, topP.Y - 120f, botP.Y + 120f));
     }
 
-    // ==================== MAIN RENDER PASS ====================
+    // ==================== MAIN HD ILLUSTRATED RENDER PASS ====================
 
     protected override void Draw(in GameTime time)
     {
@@ -255,10 +405,9 @@ public sealed class SimNdesoGame : Game
         Color skyColor = ComputeSkyColor(Simulation.TimeOfDay, Simulation.IsJumatKliwon);
         Framebuffer.Clear(skyColor);
 
-        // Compute visible world rectangle for tight frustum culling
         Rect vis = Camera.VisibleBounds;
-        float padX = 96f;
-        float padY = 128f;
+        float padX = 180f;
+        float padY = 230f;
         float minX = vis.X - padX, maxX = vis.Right + padX;
         float minY = vis.Y - padY, maxY = vis.Bottom + padY;
 
@@ -267,10 +416,9 @@ public sealed class SimNdesoGame : Game
 
         Batch.Begin(Framebuffer, Camera.GetViewMatrix(), BlendMode.Alpha);
 
-        // Soft decorative horizon haze behind the isometric island
         DrawMapBorderShadow();
 
-        // Depth-sorted painter's algorithm: iterate diagonal sum (x + y) back-to-front
+        // Depth-sorted painter's algorithm: diagonal sum (x + y) back-to-front
         int size = Simulation.MapSize;
         for (int sum = 0; sum <= (size - 1) * 2; sum++)
         {
@@ -283,49 +431,53 @@ public sealed class SimNdesoGame : Game
                 ref readonly var tile = ref Simulation.GetTileRef(x, y);
                 Vector2 worldPos = IsoMath.GridToWorld(x, y, tile.Elevation);
 
-                // Frustum culling!
                 if (worldPos.X < minX || worldPos.X > maxX || worldPos.Y < minY || worldPos.Y > maxY)
                     continue;
 
-                // 1. Terrain slab
-                var terrainTex = Atlas.Terrains[tile.Terrain];
+                // 1. Multi-variant seamless organic terrain slab
+                var terrainTex = Atlas.GetTerrainVariant(tile.Terrain, x, y);
                 Color terrainTint = Color.White;
                 if (tile.Terrain == TerrainType.River)
                 {
-                    float wave = 0.94f + 0.06f * MathF.Sin(_animClock * 2.8f + x * 0.7f + y * 0.5f);
+                    float wave = 0.95f + 0.05f * MathF.Sin(_animClock * 2.6f + x * 0.7f + y * 0.5f);
                     terrainTint = new Color(wave, wave, 1f, 1f);
                 }
                 Batch.Draw(terrainTex, new Vector2(worldPos.X - VillageSpriteAtlas.TileAnchorX, worldPos.Y - VillageSpriteAtlas.TileAnchorY), terrainTint);
 
                 // Flooded tile overlay
                 if (tile.IsFlooded)
-                    DrawIsoDiamondWorld(worldPos, 30f, 15f, new Color(56, 148, 198, 145));
+                    DrawIsoDiamondWorld(worldPos, IsoMath.HalfW - 2f, IsoMath.HalfH - 1f, new Color(56, 152, 206, 145));
 
-                // Crop Circle rare phenomenon glowing geometry!
+                // Crop Circle rare phenomenon glowing rings!
                 if (tile.HasCropCircle)
                 {
-                    Batch.DrawCircle(worldPos, 13f, new Color(118, 255, 196, 210), 2f);
-                    Batch.DrawCircle(worldPos, 7f, new Color(242, 218, 98, 195), 1.5f);
+                    Batch.DrawCircle(worldPos, 24f, new Color(118, 255, 196, 215), 2.5f);
+                    Batch.DrawCircle(worldPos, 13f, new Color(242, 218, 98, 200), 2f);
                 }
 
-                // 2. Data Overlay (SimCity 2000 heatmap!)
+                // 2. Data Overlay (SimCity 2000 heatmap)
                 if (OverlayMode != MapOverlayMode.Normal)
                     DrawDataOverlayTile(worldPos, in tile);
 
-                // Optional subtle grid
                 if (ShowTileGrid)
-                    DrawIsoDiamondOutline(worldPos, 32f, 16f, new Color(244, 235, 220, 42), 1f);
+                    DrawIsoDiamondOutline(worldPos, IsoMath.HalfW, IsoMath.HalfH, new Color(244, 235, 220, 44), 1.2f);
 
-                // 3. Auto-tiled Roads & Irrigation Canals
-                if (tile.Building == BuildingType.JalanTanah)
+                // 3. Auto-tiled Roads, Timber Bridges over River, Canals, Woodland Canopies & Buildings
+                if (tile.Building is BuildingType.JalanTanah or BuildingType.JalanAspal)
                 {
-                    Batch.Draw(Atlas.DirtRoads[tile.RoadMask & 15],
-                        new Vector2(worldPos.X - VillageSpriteAtlas.BldgAnchorX, worldPos.Y - VillageSpriteAtlas.BldgAnchorY), Color.White);
-                }
-                else if (tile.Building == BuildingType.JalanAspal)
-                {
-                    Batch.Draw(Atlas.AsphaltRoads[tile.RoadMask & 15],
-                        new Vector2(worldPos.X - VillageSpriteAtlas.BldgAnchorX, worldPos.Y - VillageSpriteAtlas.BldgAnchorY), Color.White);
+                    if (tile.Terrain == TerrainType.River)
+                    {
+                        bool ew = (tile.RoadMask & (2 | 8)) != 0 || (tile.RoadMask & (1 | 4)) == 0;
+                        var bridgeTex = ew ? Atlas.BridgeEW : Atlas.BridgeNS;
+                        Batch.Draw(bridgeTex,
+                            new Vector2(worldPos.X - VillageSpriteAtlas.BldgAnchorX, worldPos.Y - VillageSpriteAtlas.BldgAnchorY - 6f), Color.White);
+                    }
+                    else
+                    {
+                        var roadArr = tile.Building == BuildingType.JalanAspal ? Atlas.AsphaltRoads : Atlas.DirtRoads;
+                        Batch.Draw(roadArr[tile.RoadMask & 15],
+                            new Vector2(worldPos.X - VillageSpriteAtlas.BldgAnchorX, worldPos.Y - VillageSpriteAtlas.BldgAnchorY), Color.White);
+                    }
                 }
                 else if (tile.Building == BuildingType.SaluranIrigasi)
                 {
@@ -334,9 +486,8 @@ public sealed class SimNdesoGame : Game
                 }
                 else if (tile.HasBuilding && Atlas.Buildings.TryGetValue(tile.Building, out var bTex))
                 {
-                    // Spring pop-in scale when freshly built
                     float pop = tile.BuildAnimTimer > 0f
-                        ? 1f + MathF.Sin((1f - tile.BuildAnimTimer / 0.45f) * MathF.PI) * 0.16f
+                        ? 1f + MathF.Sin((1f - tile.BuildAnimTimer / 0.45f) * MathF.PI) * 0.14f
                         : 1f;
 
                     var drawPos = new Vector2(
@@ -350,8 +501,14 @@ public sealed class SimNdesoGame : Game
                             new Vector2(VillageSpriteAtlas.BldgAnchorX, VillageSpriteAtlas.BldgAnchorY),
                             new Vector2(pop, pop));
 
-                    // Dynamic animated details on iconic structures!
                     DrawBuildingLiveAnimations(worldPos, tile.Building, x, y);
+                }
+                else if (tile.Terrain == TerrainType.Forest)
+                {
+                    // Lush dense tropical forest canopy (ref5.png woodland!)
+                    int fIdx = Math.Abs(x * 37 + y * 53) & 3;
+                    Batch.Draw(Atlas.ForestCanopies[fIdx],
+                        new Vector2(worldPos.X - VillageSpriteAtlas.BldgAnchorX, worldPos.Y - VillageSpriteAtlas.BldgAnchorY), Color.White);
                 }
 
                 // 4. Register dynamic 2D point lights during twilight/night
@@ -362,107 +519,106 @@ public sealed class SimNdesoGame : Game
             }
         }
 
-        // 5. Animated Villagers
+        // 5. Cruising Village Vehicles (Angkot, Ojek, Pikap Sayur, Becak!)
+        DrawVehicles(minX, maxX, minY, maxY, nightFactor, ref lightCount);
+
+        // 6. Illustrated Animated Villagers (10 distinct Nusantara professions!)
         DrawVillagers(minX, maxX, minY, maxY, nightFactor, ref lightCount);
 
-        // 6. Mystical Supernatural Creatures (Pocong, Kuntilanak, Genderuwo, Tuyul, Wewe Gombel, Leak!)
+        // 7. High-Detail Supernatural Entities (Pocong, Kuntilanak, Genderuwo, Tuyul, Wewe Gombel, Leak!)
         DrawMysticalEntities(ref lightCount);
 
-        // 7. Rare Phenomenon UFO Saucer + Tractor Beam!
+        // 8. Rare Phenomenon UFO Saucer + Tractor Beam + Spotted Levitating Cow!
         DrawRarePhenomenon();
 
-        // 8. Selected & Hovered tile highlight + placement ghost preview
-        DrawSelectionAndHover(minX, maxX, minY, maxY);
+        // 9. Soaring Daylight Bird Flock (ref5.png sky wildlife!)
+        if (!Simulation.IsNight && Simulation.Weather != WeatherType.HujanDeras)
+            DrawSkyBirds();
 
-        // 9. Ambient Particles (smoke, fireflies, rain, confetti, embers)
+        // 10. Selected & Hovered tile highlight + placement ghost preview
+        DrawSelectionAndHover();
+
+        // 11. Ambient Particles (rain, kunang-kunang, 17-Agustus confetti, embers, construction dust)
         DrawAmbientParticles();
 
         Batch.End();
 
-        // 10. Blitz.Net 2D Dynamic LightingSystem pass (golden hour -> twilight -> Malam Jumat Kliwon!)
+        // 12. Dynamic 2D LightingSystem pass
         ApplyAtmosphericLighting(nightFactor);
 
-        // 11. Subtle PostProcessing (warm lantern bloom at night + tasteful framing vignette)
+        // 13. Subtle PostProcessing (warm lantern bloom + soft framing vignette)
         _bloom.Enabled = nightFactor > 0.3f || Simulation.RarePhenomenon.ActiveType != RarePhenomenonType.None;
         _bloom.Intensity = 0.16f + nightFactor * 0.14f;
-        _vignette.Strength = 0.22f + nightFactor * 0.18f + (Simulation.IsJumatKliwon ? 0.06f : 0f);
+        _vignette.Strength = 0.20f + nightFactor * 0.18f + (Simulation.IsJumatKliwon ? 0.06f : 0f);
         _post.Apply(Framebuffer);
 
-        // 12. Subtle in-canvas atmospheric badge when Karnaval / Jumat Kliwon / Kentongan is active
         DrawCanvasLiveBadges();
     }
 
     private void DrawMapBorderShadow()
     {
         int s = Simulation.MapSize;
-        var top = IsoMath.GridToWorld(0, 0, 0) + new Vector2(0, -16);
-        var right = IsoMath.GridToWorld(s - 1, 0, 0) + new Vector2(36, 4);
-        var bot = IsoMath.GridToWorld(s - 1, s - 1, 0) + new Vector2(0, 32);
-        var left = IsoMath.GridToWorld(0, s - 1, 0) + new Vector2(-36, 4);
-        Batch.FillQuad(top, right, bot, left, new Color(10, 14, 16, 120));
+        var top = IsoMath.GridToWorld(0, 0, 0) + new Vector2(0, -32);
+        var right = IsoMath.GridToWorld(s - 1, 0, 0) + new Vector2(72, 8);
+        var bot = IsoMath.GridToWorld(s - 1, s - 1, 0) + new Vector2(0, 64);
+        var left = IsoMath.GridToWorld(0, s - 1, 0) + new Vector2(-72, 8);
+        Batch.FillQuad(top, right, bot, left, new Color(10, 18, 16, 115));
     }
 
     private void DrawBuildingLiveAnimations(Vector2 w, BuildingType b, int gx, int gy)
     {
         switch (b)
         {
-            case BuildingType.KantorKepalaDesa:
-            case BuildingType.Sekolah:
-                // Waving Indonesian Merah-Putih flag!
-                float wave = MathF.Sin(_animClock * 5.2f + gx) * 2.2f;
-                Vector2 poleTop = b == BuildingType.KantorKepalaDesa
-                    ? new Vector2(w.X + 22f, w.Y - 30f)
-                    : new Vector2(w.X + 22f, w.Y - 24f);
-                Batch.FillQuad(poleTop, poleTop + new Vector2(11f, wave * 0.5f),
-                    poleTop + new Vector2(11f, 3.5f + wave * 0.5f), poleTop + new Vector2(0f, 3.5f), new Color(228, 42, 42));
-                Batch.FillQuad(poleTop + new Vector2(0f, 3.5f), poleTop + new Vector2(11f, 3.5f + wave * 0.5f),
-                    poleTop + new Vector2(11f, 7f + wave * 0.5f), poleTop + new Vector2(0f, 7f), Color.White);
-                break;
-
-            case BuildingType.PasarMalam:
-                // Live spinning colorful Bianglala (Ferris Wheel)!
-                Vector2 hub = new(w.X, w.Y - 24f);
-                const float radius = 14f;
-                Batch.DrawCircle(hub, radius, new Color(255, 212, 92), 1.6f);
-                Batch.DrawCircle(hub, radius * 0.55f, new Color(246, 134, 62), 1f);
-                for (int s = 0; s < 8; s++)
-                {
-                    float a = _animClock * 1.1f + s * (MathF.PI / 4f);
-                    Vector2 rim = hub + new Vector2(MathF.Cos(a) * radius, MathF.Sin(a) * radius);
-                    Batch.DrawLine(hub, rim, new Color(255, 224, 138, 180), 1f);
-                    Color cabin = (s % 3) switch
-                    {
-                        0 => new(246, 86, 86),
-                        1 => new(76, 218, 242),
-                        _ => new(255, 212, 72)
-                    };
-                    Batch.FillCircle(rim, 2.6f, cabin);
-                }
-                break;
-
             case BuildingType.Dangdutan:
             case BuildingType.OrganTunggal:
-                // Pulsing disco spotlight beams!
-                float sweep = MathF.Sin(_animClock * 4.5f + gx) * 14f;
+                float sweep = MathF.Sin(_animClock * 4.5f + gx) * 26f;
                 Color beamCol = ((int)(_animClock * 3f) % 2 == 0)
-                    ? new Color(242, 78, 178, 72)
-                    : new Color(78, 232, 246, 72);
-                Batch.FillTriangle(w + new Vector2(0, -24), w + new Vector2(sweep - 12, -52), w + new Vector2(sweep + 8, -52), beamCol);
+                    ? new Color(242, 78, 178, 64)
+                    : new Color(78, 232, 246, 64);
+                Batch.FillTriangle(w + new Vector2(0, -48), w + new Vector2(sweep - 22, -96), w + new Vector2(sweep + 16, -96), beamCol);
                 break;
 
             case BuildingType.KuburanKeramat:
-                // Drifting eerie emerald graveyard wisp
-                float wy = MathF.Sin(_animClock * 1.8f + gx * 1.7f) * 3f;
-                float wx = MathF.Cos(_animClock * 1.3f + gy) * 5f;
-                Batch.FillCircle(w + new Vector2(wx, -10f + wy), 4.5f, new Color(86, 227, 184, 52));
+                float wy = MathF.Sin(_animClock * 1.8f + gx * 1.7f) * 5f;
+                float wx = MathF.Cos(_animClock * 1.3f + gy) * 9f;
+                Batch.FillCircle(w + new Vector2(wx, -18f + wy), 9f, new Color(86, 227, 184, 52));
                 break;
 
             case BuildingType.PosKamling when Simulation.IsKentonganRondaActive:
-                // Expanding golden Kentongan soundwave ring!
-                float r = 10f + ((_animClock * 48f) % 42f);
-                int alpha = Math.Clamp((int)((1f - r / 52f) * 200f), 0, 200);
-                Batch.DrawCircle(w + new Vector2(0, -8), r, new Color(242, 200, 100, alpha), 2f);
+                float r = 18f + ((_animClock * 84f) % 78f);
+                int alpha = Math.Clamp((int)((1f - r / 96f) * 210f), 0, 210);
+                Batch.DrawCircle(w + new Vector2(0, -16), r, new Color(242, 200, 100, alpha), 3f);
                 break;
+        }
+    }
+
+    private void DrawVehicles(float minX, float maxX, float minY, float maxY, float nightFactor, ref int lightCount)
+    {
+        for (int i = 0; i < _vehicles.Length; i++)
+        {
+            ref readonly var v = ref _vehicles[i];
+            if (!v.Active) continue;
+            int gx = Math.Clamp((int)MathF.Round(v.X), 0, Simulation.MapSize - 1);
+            int gy = Math.Clamp((int)MathF.Round(v.Y), 0, Simulation.MapSize - 1);
+            float elev = Simulation.GetTile(gx, gy).Elevation;
+            Vector2 p = IsoMath.GridToWorld(v.X, v.Y, elev);
+            if (p.X < minX || p.X > maxX || p.Y < minY || p.Y > maxY) continue;
+
+            float bounce = MathF.Abs(MathF.Sin(_animClock * 14f + i)) * 1.2f;
+            int dirIdx = (v.TargetX - v.PrevX) + (v.TargetY - v.PrevY) < 0 ? 1 : 0;
+            var tex = Entities.Vehicles[v.Kind][dirIdx];
+            Batch.Draw(tex, new Vector2(p.X - EntitySpriteAtlas.VehAnchorX, p.Y - EntitySpriteAtlas.VehAnchorY - bounce), Color.White);
+
+            if (nightFactor > 0.35f && lightCount < _pointLightPool.Length)
+            {
+                var l = _pointLightPool[lightCount++];
+                l.Position = p + new Vector2(0, -8);
+                l.Color = new Color(255, 236, 166);
+                l.Radius = 72f;
+                l.Intensity = 0.45f * nightFactor;
+                l.Flicker = 0.02f;
+                _lighting.Lights.Add(l);
+            }
         }
     }
 
@@ -479,51 +635,25 @@ public sealed class SimNdesoGame : Game
 
             if (p.X < minX || p.X > maxX || p.Y < minY || p.Y > maxY) continue;
 
-            float bob = MathF.Abs(MathF.Sin(v.WalkPhase)) * 2.2f;
-            Color outfit = v.Profession switch
-            {
-                Profession.Petani => new(94, 158, 72),
-                Profession.Kyai => new(244, 246, 240),
-                Profession.Hansip => new(52, 134, 72),
-                Profession.Guru => new(196, 166, 112),
-                Profession.Pedagang => new(226, 138, 56),
-                Profession.Nelayan => new(62, 152, 206),
-                Profession.Preman => new(176, 52, 58),
-                Profession.Dukun => new(118, 72, 156),
-                Profession.PerangkatDesa => new(198, 146, 62),
-                _ => new(166, 142, 112)
-            };
-
-            // Shadow
-            Batch.FillCircle(p + new Vector2(0, 1f), 3.2f, new Color(10, 12, 10, 110));
-            // Body
-            Batch.FillRect(new Rect(p.X - 2.3f, p.Y - 7.5f - bob, 4.6f, 6.2f), outfit);
-            // Head
-            Batch.FillCircle(p + new Vector2(0, -9.8f - bob), 2.3f, new Color(216, 164, 122));
-
-            // Iconic Nusantara headgear!
-            if (v.Profession == Profession.Petani)
-                Batch.FillTriangle(p + new Vector2(-4.5f, -10.5f - bob), p + new Vector2(4.5f, -10.5f - bob), p + new Vector2(0, -14.2f - bob), new Color(206, 178, 114)); // Caping conical hat!
-            else if (v.Profession == Profession.Kyai)
-                Batch.FillRect(new Rect(p.X - 2.2f, p.Y - 12.8f - bob, 4.4f, 2f), Color.White); // White peci
-            else if (v.Profession == Profession.Hansip || v.State == VillagerState.Ronda)
-            {
-                Batch.FillRect(new Rect(p.X - 2.5f, p.Y - 12.8f - bob, 5f, 2f), new Color(36, 98, 52));
-                if (nightFactor > 0.25f && lightCount < _pointLightPool.Length)
-                {
-                    var l = _pointLightPool[lightCount++];
-                    l.Position = p + new Vector2(0, -6);
-                    l.Color = new Color(255, 224, 138);
-                    l.Radius = 64f;
-                    l.Intensity = 0.58f * nightFactor;
-                    l.Flicker = 0.06f;
-                    _lighting.Lights.Add(l);
-                }
-            }
+            float bob = MathF.Abs(MathF.Sin(v.WalkPhase)) * 3.4f;
+            int facing = (v.TargetX - v.PosX) - (v.TargetY - v.PosY) < 0 ? 1 : 0;
+            var tex = Entities.Villagers[v.Profession][facing];
+            // Soft contact shadow under walking character
+            Batch.FillCircle(p + new Vector2(0, 1f), 7f, new Color(20, 32, 22, 62));
+            Batch.Draw(tex, new Vector2(p.X - EntitySpriteAtlas.CharAnchorX, p.Y - EntitySpriteAtlas.CharAnchorY - bob), Color.White);
 
             if (v.State == VillagerState.Celebrating)
+                Batch.FillCircle(p + new Vector2(0, -44f - bob), 3f, new Color(242, 72, 72));
+
+            if ((v.Profession == Profession.Hansip || v.State == VillagerState.Ronda) && nightFactor > 0.25f && lightCount < _pointLightPool.Length)
             {
-                Batch.FillCircle(p + new Vector2(0, -15f - bob), 1.8f, new Color(242, 72, 72));
+                var l = _pointLightPool[lightCount++];
+                l.Position = p + new Vector2(0, -16);
+                l.Color = new Color(255, 224, 138);
+                l.Radius = 96f;
+                l.Intensity = 0.56f * nightFactor;
+                l.Flicker = 0.06f;
+                _lighting.Lights.Add(l);
             }
         }
     }
@@ -550,68 +680,29 @@ public sealed class SimNdesoGame : Game
                 _ => new(88, 242, 202)
             };
 
-            if (m.Type == MysticalCreatureType.Pocong)
-            {
-                // Iconic rhythmic Pocong hop!
-                float hop = MathF.Abs(MathF.Sin(m.AnimPhase)) * 11f;
-                Batch.FillCircle(p, 5.5f, new Color(26, 62, 54, 115));
-                Batch.FillCircle(p + new Vector2(0, -10f - hop), 10f, auraColor.WithAlpha((byte)55));
-                // White shroud body + tied top knot!
-                Batch.FillRect(new Rect(p.X - 3.6f, p.Y - 15f - hop, 7.2f, 13.5f), new Color(236, 246, 244));
-                Batch.FillCircle(p + new Vector2(0, -15f - hop), 4.2f, new Color(244, 252, 250));
-                Batch.FillTriangle(p + new Vector2(-3f, -18f - hop), p + new Vector2(3f, -18f - hop), p + new Vector2(0, -23.5f - hop), new Color(240, 248, 246));
-                // Cheeky dark face + glowing eyes
-                Batch.FillCircle(p + new Vector2(0, -14.8f - hop), 2.5f, new Color(34, 40, 44));
-                Batch.FillCircle(p + new Vector2(-1f, -15f - hop), 0.9f, auraColor);
-                Batch.FillCircle(p + new Vector2(1.2f, -15f - hop), 0.9f, auraColor);
-            }
-            else if (m.Type == MysticalCreatureType.Kuntilanak)
-            {
-                float hover = 8f + MathF.Sin(m.AnimPhase) * 4f;
-                Batch.FillCircle(p + new Vector2(0, -11f - hover), 12f, auraColor.WithAlpha((byte)58));
-                Batch.FillTriangle(p + new Vector2(0, -20f - hover), p + new Vector2(-6f, -3f - hover), p + new Vector2(6f, -3f - hover), new Color(224, 244, 236, 225));
-                Batch.FillCircle(p + new Vector2(0, -19f - hover), 3.6f, new Color(22, 22, 28)); // flowing black hair
-                Batch.FillCircle(p + new Vector2(-1f, -18.5f - hover), 0.9f, new Color(255, 84, 84));
-                Batch.FillCircle(p + new Vector2(1.2f, -18.5f - hover), 0.9f, new Color(255, 84, 84));
-            }
-            else if (m.Type == MysticalCreatureType.Leak)
-            {
-                float hover = 16f + MathF.Sin(m.AnimPhase * 1.4f) * 5f;
-                Batch.FillCircle(p + new Vector2(0, -hover), 9f, new Color(255, 118, 36, 110));
-                Batch.FillCircle(p + new Vector2(0, -hover), 5f, new Color(255, 224, 108));
-            }
-            else if (m.Type == MysticalCreatureType.Tuyul)
-            {
-                float run = MathF.Abs(MathF.Sin(m.AnimPhase * 2f)) * 3f;
-                Batch.FillRect(new Rect(p.X - 2.2f, p.Y - 7f - run, 4.4f, 5.5f), new Color(122, 206, 116));
-                Batch.FillCircle(p + new Vector2(0, -9f - run), 2.5f, new Color(148, 226, 138));
-                // Sparkling stolen gold coin!
-                Batch.FillCircle(p + new Vector2(4f, -8f - run), 1.6f, Color.Yellow);
-            }
-            else
-            {
-                // Genderuwo / Wewe Gombel tall ominous silhouette
-                float sway = MathF.Sin(m.AnimPhase) * 2f;
-                Batch.FillCircle(p + new Vector2(sway, -14f), 11f, auraColor.WithAlpha((byte)55));
-                Batch.FillRect(new Rect(p.X - 5.5f + sway, p.Y - 22f, 11f, 20f), new Color(36, 30, 42, 235));
-                Batch.FillCircle(p + new Vector2(-2f + sway, -18f), 1.3f, new Color(255, 72, 62));
-                Batch.FillCircle(p + new Vector2(2f + sway, -18f), 1.3f, new Color(255, 72, 62));
-            }
+            float hopOrFloat = m.Type == MysticalCreatureType.Pocong
+                ? MathF.Abs(MathF.Sin(m.AnimPhase)) * 20f
+                : 8f + MathF.Sin(m.AnimPhase) * 6f;
 
-            // Health/banish bar above ghost when weakened
+            int facing = (m.TargetX - m.PosX) - (m.TargetY - m.PosY) < 0 ? 1 : 0;
+            var tex = Entities.Ghosts[m.Type][facing];
+            Batch.FillCircle(p + new Vector2(0, 2f), 10f, new Color(18, 48, 42, 72));
+            Batch.Draw(tex, new Vector2(p.X - EntitySpriteAtlas.GhostAnchorX, p.Y - EntitySpriteAtlas.GhostAnchorY - hopOrFloat), Color.White);
+
+            // Health/banish bar above spirit when weakened
             if (m.Health < 98f)
             {
                 float pct = Math.Clamp(m.Health / 100f, 0f, 1f);
-                Batch.FillRect(new Rect(p.X - 9, p.Y - 30, 18, 3), new Color(18, 22, 24, 190));
-                Batch.FillRect(new Rect(p.X - 9, p.Y - 30, 18 * pct, 3), auraColor);
+                Batch.FillRect(new Rect(p.X - 16, p.Y - 62 - hopOrFloat, 32, 5), new Color(18, 22, 24, 210));
+                Batch.FillRect(new Rect(p.X - 16, p.Y - 62 - hopOrFloat, 32 * pct, 5), auraColor);
             }
 
             if (lightCount < _pointLightPool.Length)
             {
                 var l = _pointLightPool[lightCount++];
-                l.Position = p + new Vector2(0, -14f);
+                l.Position = p + new Vector2(0, -24f - hopOrFloat * 0.5f);
                 l.Color = auraColor;
-                l.Radius = 76f;
+                l.Radius = 115f;
                 l.Intensity = 0.72f;
                 l.Flicker = 0.14f;
                 _lighting.Lights.Add(l);
@@ -625,43 +716,48 @@ public sealed class SimNdesoGame : Game
         if (rp.ActiveType == RarePhenomenonType.None) return;
 
         Vector2 ground = IsoMath.GridToWorld(rp.UfoX, rp.UfoY, 2f);
-        float hover = 64f + MathF.Sin(_animClock * 3.5f) * 6f;
+        float hover = 116f + MathF.Sin(_animClock * 3.5f) * 9f;
         Vector2 saucer = ground + new Vector2(0, -hover);
 
         // Volumetric emerald tractor beam!
-        Batch.FillTriangle(saucer + new Vector2(0, 4), ground + new Vector2(-24, 4), ground + new Vector2(24, 4), new Color(82, 255, 172, 62));
-        Batch.FillTriangle(saucer + new Vector2(0, 4), ground + new Vector2(-11, 2), ground + new Vector2(11, 2), new Color(158, 255, 212, 85));
+        Batch.FillTriangle(saucer + new Vector2(0, 8), ground + new Vector2(-42, 8), ground + new Vector2(42, 8), new Color(82, 255, 172, 62));
+        Batch.FillTriangle(saucer + new Vector2(0, 8), ground + new Vector2(-18, 4), ground + new Vector2(18, 4), new Color(158, 255, 212, 85));
 
-        // Levitating cow inside tractor beam!
+        // Detailed spotted levitating cow inside tractor beam!
         if (rp.ActiveType == RarePhenomenonType.UfoAbduction)
         {
-            float cowLift = rp.BeamProgress * (hover - 14f);
-            Vector2 cowPos = ground + new Vector2(MathF.Sin(_animClock * 5f) * 3f, -cowLift);
-            Batch.FillRect(new Rect(cowPos.X - 5, cowPos.Y - 4, 10, 6), new Color(242, 238, 228));
-            Batch.FillRect(new Rect(cowPos.X - 2, cowPos.Y - 3, 4, 3), new Color(46, 38, 34));
+            float cowLift = rp.BeamProgress * (hover - 28f);
+            Vector2 cowPos = ground + new Vector2(MathF.Sin(_animClock * 5f) * 5f, -cowLift);
+            Batch.Draw(Entities.CowSprite, cowPos - new Vector2(Entities.CowSprite.Width * 0.5f, Entities.CowSprite.Height * 0.5f), Color.White);
         }
 
-        // Classic metallic UFO saucer + glowing dome + spinning rim lights
-        Batch.FillCircle(saucer + new Vector2(0, -5), 11f, new Color(132, 246, 255, 220));
-        Batch.FillQuad(saucer + new Vector2(-24, 0), saucer + new Vector2(0, -8), saucer + new Vector2(24, 0), saucer + new Vector2(0, 8), new Color(172, 184, 198));
-        for (int k = 0; k < 5; k++)
-        {
-            float ox = -16f + k * 8f + MathF.Sin(_animClock * 8f + k) * 1.5f;
-            Batch.FillCircle(saucer + new Vector2(ox, 1f), 2.1f, k % 2 == 0 ? new Color(92, 255, 178) : new Color(255, 224, 86));
-        }
+        // Detailed metallic UFO Saucer sprite!
+        Batch.Draw(Entities.UfoSaucer, saucer - new Vector2(Entities.UfoSaucer.Width * 0.5f, Entities.UfoSaucer.Height * 0.5f), Color.White);
 
         _ufoBeamLight.Position = saucer;
         _ufoBeamLight.Direction = MathF.PI * 0.5f;
         _lighting.Lights.Add(_ufoBeamLight);
     }
 
-    private void DrawSelectionAndHover(float minX, float maxX, float minY, float maxY)
+    private void DrawSkyBirds()
+    {
+        for (int i = 0; i < _birds.Length; i++)
+        {
+            Vector2 b = _birds[i].Pos;
+            float wing = MathF.Sin(_birds[i].FlapPhase) * 4.5f;
+            Color col = new(34, 42, 38, 195);
+            Batch.DrawLine(b, b + new Vector2(-7, -2 + wing), col, 1.8f);
+            Batch.DrawLine(b, b + new Vector2(7, -2 + wing), col, 1.8f);
+        }
+    }
+
+    private void DrawSelectionAndHover()
     {
         if (Simulation.InBounds(SelectedTile.X, SelectedTile.Y))
         {
             var st = Simulation.GetTile(SelectedTile.X, SelectedTile.Y);
             Vector2 sp = IsoMath.GridToWorld(SelectedTile.X, SelectedTile.Y, st.Elevation);
-            DrawIsoDiamondOutline(sp, 32f, 16f, new Color(242, 200, 100, 235), 2f);
+            DrawIsoDiamondOutline(sp, IsoMath.HalfW, IsoMath.HalfH, new Color(246, 208, 110, 235), 2.8f);
         }
 
         if (!Simulation.InBounds(HoveredTile.X, HoveredTile.Y)) return;
@@ -672,24 +768,22 @@ public sealed class SimNdesoGame : Game
         {
             bool canPlace = Simulation.CanPlaceBuilding(HoveredTile.X, HoveredTile.Y, SelectedBuilding, out _, out _);
             Color tint = canPlace ? new Color(102, 232, 148, 175) : new Color(238, 82, 72, 175);
-            DrawIsoDiamondWorld(hp, 31f, 15.5f, tint.WithAlpha((byte)70));
-            DrawIsoDiamondOutline(hp, 32f, 16f, tint, 2f);
+            DrawIsoDiamondWorld(hp, IsoMath.HalfW - 2f, IsoMath.HalfH - 1f, tint.WithAlpha((byte)70));
+            DrawIsoDiamondOutline(hp, IsoMath.HalfW, IsoMath.HalfH, tint, 2.6f);
 
-            // Show coverage radius ring for lamps, Pos Kamling, Masjid, Irigasi!
             var def = BuildingCatalog.Get(SelectedBuilding);
             if (def is not null)
             {
                 float rTiles = MathF.Max(def.LightRadius, MathF.Max(def.SecurityRadius, MathF.Max(def.MysticalWardRadius, def.IrrigationRadius)));
                 if (rTiles > 1.5f)
                 {
-                    Color ringCol = def.IrrigationRadius > 0 ? new Color(72, 198, 242, 140)
-                        : def.MysticalWardRadius > 0 ? new Color(92, 232, 186, 140)
-                        : new Color(255, 214, 102, 140);
-                    Batch.DrawCircle(hp, rTiles * 34f, ringCol, 1.5f);
+                    Color ringCol = def.IrrigationRadius > 0 ? new Color(72, 198, 242, 145)
+                        : def.MysticalWardRadius > 0 ? new Color(92, 232, 186, 145)
+                        : new Color(255, 214, 102, 145);
+                    Batch.DrawCircle(hp, rTiles * 68f, ringCol, 2f);
                 }
             }
 
-            // Ghost building silhouette preview
             if (Atlas.Buildings.TryGetValue(SelectedBuilding, out var previewTex))
             {
                 Batch.Draw(previewTex, new Vector2(hp.X - VillageSpriteAtlas.BldgAnchorX, hp.Y - VillageSpriteAtlas.BldgAnchorY), tint);
@@ -697,12 +791,12 @@ public sealed class SimNdesoGame : Game
         }
         else if (ActiveTool == ToolMode.Bulldoze)
         {
-            DrawIsoDiamondWorld(hp, 31f, 15.5f, new Color(236, 72, 58, 95));
-            DrawIsoDiamondOutline(hp, 32f, 16f, new Color(246, 98, 82, 235), 2f);
+            DrawIsoDiamondWorld(hp, IsoMath.HalfW - 2f, IsoMath.HalfH - 1f, new Color(236, 72, 58, 95));
+            DrawIsoDiamondOutline(hp, IsoMath.HalfW, IsoMath.HalfH, new Color(246, 98, 82, 235), 2.6f);
         }
         else
         {
-            DrawIsoDiamondOutline(hp, 32f, 16f, new Color(255, 244, 214, 185), 1.6f);
+            DrawIsoDiamondOutline(hp, IsoMath.HalfW, IsoMath.HalfH, new Color(255, 244, 214, 195), 2.2f);
         }
     }
 
@@ -712,10 +806,10 @@ public sealed class SimNdesoGame : Game
         {
             MapOverlayMode.RtRw => t.RwId switch
             {
-                1 => new Color(236, 184, 72, 85),
-                2 => new Color(82, 198, 108, 85),
-                3 => new Color(76, 178, 236, 85),
-                _ => new Color(186, 104, 236, 95)
+                1 => new Color(236, 184, 72, 82),
+                2 => new Color(82, 198, 108, 82),
+                3 => new Color(76, 178, 236, 82),
+                _ => new Color(186, 104, 236, 90)
             },
             MapOverlayMode.SecurityLighting => Color.Lerp(new Color(42, 34, 62, 95), new Color(255, 218, 92, 125), Math.Clamp((t.LightCoverage + t.SecurityCoverage) / 140f, 0f, 1f)),
             MapOverlayMode.MysticalAura => t.MysticalAura > 8f ? new Color(82, 246, 196, Math.Clamp((int)(t.MysticalAura * 1.9f), 35, 185)) : new Color(20, 32, 28, 35),
@@ -723,7 +817,7 @@ public sealed class SimNdesoGame : Game
             MapOverlayMode.LandValue => Color.Lerp(new Color(168, 72, 58, 75), new Color(92, 226, 128, 125), t.LandValue / 100f),
             _ => Color.Transparent
         };
-        if (c.A > 0) DrawIsoDiamondWorld(w, 30f, 15f, c);
+        if (c.A > 0) DrawIsoDiamondWorld(w, IsoMath.HalfW - 2f, IsoMath.HalfH - 1f, c);
     }
 
     private void DrawIsoDiamondWorld(Vector2 c, float hw, float hh, Color col)
@@ -747,8 +841,8 @@ public sealed class SimNdesoGame : Game
         if (def is null || def.LightRadius < 2.4f) return;
 
         var light = _pointLightPool[lightCount++];
-        light.Position = w + new Vector2(0, -18f);
-        light.Radius = def.LightRadius * 28f;
+        light.Position = w + new Vector2(0, -34f);
+        light.Radius = def.LightRadius * 48f;
         light.Intensity = (b == BuildingType.LampuJalan ? 0.85f : 0.62f) * nightFactor;
         light.Flicker = b is BuildingType.PosKamling or BuildingType.WarungKopi ? 0.08f : 0.03f;
         light.Color = b switch
@@ -769,7 +863,7 @@ public sealed class SimNdesoGame : Game
 
         Color dayAmbient = new(255, 248, 232);
         Color duskAmbient = new(226, 152, 106);
-        Color nightAmbient = Simulation.IsJumatKliwon ? new(42, 68, 66) : new(48, 56, 84);
+        Color nightAmbient = Simulation.IsJumatKliwon ? new(44, 72, 68) : new(52, 60, 88);
 
         Color amb = nightFactor < 0.45f
             ? Color.Lerp(dayAmbient, duskAmbient, nightFactor / 0.45f)
@@ -783,7 +877,6 @@ public sealed class SimNdesoGame : Game
 
     private void DrawCanvasLiveBadges()
     {
-        // Only render crisp diegetic world-canvas indicators when a dramatic world event is live
         if (!Simulation.IsJumatKliwon && !Simulation.CulturalEvent.IsActive && Simulation.RarePhenomenon.ActiveType == RarePhenomenonType.None && Simulation.ActiveDisaster.Type == DisasterType.None)
             return;
 
@@ -791,16 +884,16 @@ public sealed class SimNdesoGame : Game
         int y = 78;
         if (Simulation.IsJumatKliwon && Simulation.IsNight)
         {
-            Batch.FillRect(new Rect(Width / 2f - 122, y, 244, 24), new Color(16, 36, 32, 220));
-            Batch.DrawRect(new Rect(Width / 2f - 122, y, 244, 24), new Color(86, 227, 184, 220), 1f);
-            Batch.DrawString("MALAM JUMAT KLIWON - RW 04 SIAGA", new Vector2(Width / 2f - 110, y + 7), new Color(138, 255, 220));
+            Batch.FillRect(new Rect(Width / 2f - 138, y, 276, 24), new Color(16, 36, 32, 224));
+            Batch.DrawRect(new Rect(Width / 2f - 138, y, 276, 24), new Color(86, 227, 184, 220), 1f);
+            Batch.DrawString("MALAM JUMAT KLIWON - RW 04 SIAGA", new Vector2(Width / 2f - 126, y + 7), new Color(138, 255, 220));
             y += 28;
         }
         if (Simulation.CulturalEvent.IsActive)
         {
-            Batch.FillRect(new Rect(Width / 2f - 108, y, 216, 24), new Color(46, 28, 16, 220));
-            Batch.DrawRect(new Rect(Width / 2f - 108, y, 216, 24), new Color(242, 200, 100, 220), 1f);
-            Batch.DrawString("EVENT BUDAYA DESA BERLANGSUNG!", new Vector2(Width / 2f - 96, y + 7), new Color(255, 226, 132));
+            Batch.FillRect(new Rect(Width / 2f - 124, y, 248, 24), new Color(46, 28, 16, 224));
+            Batch.DrawRect(new Rect(Width / 2f - 124, y, 248, 24), new Color(242, 200, 100, 220), 1f);
+            Batch.DrawString("EVENT BUDAYA DESA BERLANGSUNG!", new Vector2(Width / 2f - 112, y + 7), new Color(255, 226, 132));
         }
         Batch.End();
     }
@@ -810,10 +903,10 @@ public sealed class SimNdesoGame : Game
     private void SpawnBuildDust(int gx, int gy)
     {
         Vector2 p = IsoMath.GridToWorld(gx, gy, Simulation.GetTile(gx, gy).Elevation);
-        for (int i = 0; i < 12; i++)
+        for (int i = 0; i < 14; i++)
         {
-            float a = i * (MathF.Tau / 12f);
-            SpawnParticle(p, new Vector2(MathF.Cos(a) * 32f, MathF.Sin(a) * 18f - 14f), 0.55f, 3.2f, new Color(232, 212, 168, 210));
+            float a = i * (MathF.Tau / 14f);
+            SpawnParticle(p, new Vector2(MathF.Cos(a) * 56f, MathF.Sin(a) * 32f - 22f), 0.55f, 5f, new Color(236, 218, 176, 215));
         }
     }
 
@@ -837,26 +930,23 @@ public sealed class SimNdesoGame : Game
 
         Rect vis = Camera.VisibleBounds;
 
-        // Heavy tropical rain streaks
         if (Simulation.Weather == WeatherType.HujanDeras)
         {
             for (int i = 0; i < 6; i++)
             {
                 float rx = vis.X + Random.Shared.NextSingle() * vis.Width;
                 float ry = vis.Y + Random.Shared.NextSingle() * vis.Height * 0.4f;
-                SpawnParticle(new Vector2(rx, ry), new Vector2(-95f, 260f), 0.7f, 2f, new Color(168, 214, 246, 165));
+                SpawnParticle(new Vector2(rx, ry), new Vector2(-140f, 380f), 0.7f, 2.5f, new Color(168, 214, 246, 170));
             }
         }
-        // Nighttime golden fireflies (Kunang-Kunang!)
-        else if (Simulation.IsNight && Random.Shared.NextDouble() < 0.35)
+        else if (Simulation.IsNight && Random.Shared.NextDouble() < 0.38)
         {
             float rx = vis.X + Random.Shared.NextSingle() * vis.Width;
             float ry = vis.Y + Random.Shared.NextSingle() * vis.Height;
             Color glow = Simulation.IsJumatKliwon ? new Color(102, 255, 206, 215) : new Color(255, 236, 118, 215);
-            SpawnParticle(new Vector2(rx, ry), new Vector2((Random.Shared.NextSingle() - 0.5f) * 16f, -8f), 1.8f, 2.4f, glow);
+            SpawnParticle(new Vector2(rx, ry), new Vector2((Random.Shared.NextSingle() - 0.5f) * 24f, -14f), 1.8f, 3.6f, glow);
         }
 
-        // Festival confetti during Karnaval 17 Agustus / Hajatan!
         if (Simulation.CulturalEvent.IsActive && Random.Shared.NextDouble() < 0.7)
         {
             Vector2 center = IsoMath.GridToWorld(Simulation.CulturalEvent.CenterX, Simulation.CulturalEvent.CenterY, 2f);
@@ -866,15 +956,14 @@ public sealed class SimNdesoGame : Game
                 1 => Color.White,
                 _ => new Color(255, 208, 68)
             };
-            SpawnParticle(center + new Vector2((Random.Shared.NextSingle() - 0.5f) * 260f, -90f),
-                new Vector2((Random.Shared.NextSingle() - 0.5f) * 28f, 44f), 1.9f, 3f, col);
+            SpawnParticle(center + new Vector2((Random.Shared.NextSingle() - 0.5f) * 420f, -150f),
+                new Vector2((Random.Shared.NextSingle() - 0.5f) * 44f, 68f), 1.9f, 4.5f, col);
         }
 
-        // Volcanic eruption glowing ash embers!
         if (Simulation.ActiveDisaster.Type == DisasterType.LetusanGunung)
         {
             float rx = vis.X + Random.Shared.NextSingle() * vis.Width;
-            SpawnParticle(new Vector2(rx, vis.Y), new Vector2(36f, 88f), 1.5f, 3f, new Color(255, 116, 48, 220));
+            SpawnParticle(new Vector2(rx, vis.Y), new Vector2(56f, 128f), 1.5f, 4.5f, new Color(255, 116, 48, 220));
         }
     }
 
@@ -886,8 +975,8 @@ public sealed class SimNdesoGame : Game
             if (p.Life <= 0f) continue;
             float alpha = Math.Clamp(p.Life / p.MaxLife, 0f, 1f);
             var col = p.Color.WithAlpha((byte)(p.Color.A * alpha));
-            if (Simulation.Weather == WeatherType.HujanDeras && p.Vel.Y > 150f)
-                Batch.DrawLine(p.Pos, p.Pos - new Vector2(-4f, 12f), col, 1.2f);
+            if (Simulation.Weather == WeatherType.HujanDeras && p.Vel.Y > 200f)
+                Batch.DrawLine(p.Pos, p.Pos - new Vector2(-6f, 18f), col, 1.8f);
             else
                 Batch.FillCircle(p.Pos, p.Size, col);
         }
@@ -907,13 +996,13 @@ public sealed class SimNdesoGame : Game
                     ? Color.FromHex(BuildingCatalog.ByType[t.Building].AccentHex)
                     : t.Terrain switch
                     {
-                        TerrainType.River => new Color(46, 138, 178),
-                        TerrainType.FertileSoil => new Color(88, 134, 62),
-                        TerrainType.Forest => new Color(48, 96, 48),
-                        TerrainType.Highland => new Color(116, 126, 86),
-                        TerrainType.VolcanoSlope => new Color(96, 86, 84),
-                        TerrainType.Sand => new Color(188, 166, 114),
-                        _ => new Color(76, 128, 64)
+                        TerrainType.River => new Color(56, 166, 208),
+                        TerrainType.FertileSoil => new Color(116, 174, 78),
+                        TerrainType.Forest => new Color(54, 122, 54),
+                        TerrainType.Highland => new Color(132, 166, 92),
+                        TerrainType.VolcanoSlope => new Color(108, 102, 98),
+                        TerrainType.Sand => new Color(220, 196, 142),
+                        _ => new Color(124, 186, 86)
                     };
 
                 uint pm = col.Premultiplied();
@@ -926,7 +1015,6 @@ public sealed class SimNdesoGame : Game
             }
         }
 
-        // Mark supernatural spirits in vivid spectral cyan on minimap!
         for (int i = 0; i < Simulation.MysticalEntities.Count; i++)
         {
             var m = Simulation.MysticalEntities[i];
@@ -951,8 +1039,8 @@ public sealed class SimNdesoGame : Game
     private static Color ComputeSkyColor(float hour, bool jumatKliwon)
     {
         float nf = ComputeNightFactor(hour);
-        Color day = new(34, 52, 56);
-        Color dusk = new(44, 32, 34);
+        Color day = new(74, 118, 92);
+        Color dusk = new(48, 36, 38);
         Color night = jumatKliwon ? new(10, 24, 24) : new(14, 18, 28);
         return nf < 0.5f ? Color.Lerp(day, dusk, nf * 2f) : Color.Lerp(dusk, night, (nf - 0.5f) * 2f);
     }

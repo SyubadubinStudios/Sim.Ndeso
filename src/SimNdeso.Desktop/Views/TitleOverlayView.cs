@@ -20,21 +20,35 @@ public sealed class TitleOverlayView : Grid
     private readonly Action<ScenarioId> _onStartScenario;
     private readonly Action _onLoadSave;
     private readonly Action<Language> _onChangeLanguage;
+    private readonly Action _onExitGame;
+    private readonly Action _onResume;
     private Language _lang;
+    private bool _hasActiveSession;
 
     public TitleOverlayView(
         Language initialLang,
         Action<ScenarioId> onStartScenario,
         Action onLoadSave,
-        Action<Language> onChangeLanguage)
+        Action<Language> onChangeLanguage,
+        Action onExitGame,
+        Action onResume)
     {
         _lang = initialLang;
         _onStartScenario = onStartScenario;
         _onLoadSave = onLoadSave;
         _onChangeLanguage = onChangeLanguage;
+        _onExitGame = onExitGame;
+        _onResume = onResume;
         _heroBmp = NusantaraTheme.LoadAssetBitmap("simndeso-hero.png");
         _iconBmp = NusantaraTheme.LoadAssetBitmap("simndeso-icon.png");
 
+        Rebuild();
+    }
+
+    public void SetHasActiveSession(bool active)
+    {
+        if (_hasActiveSession == active) return;
+        _hasActiveSession = active;
         Rebuild();
     }
 
@@ -160,15 +174,38 @@ public sealed class TitleOverlayView : Grid
         }
         leftStack.Children.Add(pills);
 
-        // Action row (Load Saved + Language switcher)
-        var actionRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(0, 6, 0, 0) };
-        actionRow.Children.Add(NusantaraTheme.PillButton(
+        // Action row (Resume + Load Saved + Language switcher + Exit Game)
+        var actionRow = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
+        if (_hasActiveSession)
+        {
+            var resumeBtn = NusantaraTheme.PillButton(
+                Loc.T(_lang, "▶ Lanjutkan Desa", "▶ Resume Village"),
+                _onResume, primary: true, fontSize: 13);
+            resumeBtn.Margin = new Thickness(0, 0, 10, 8);
+            actionRow.Children.Add(resumeBtn);
+        }
+        var loadBtn = NusantaraTheme.PillButton(
             Loc.T(_lang, "📂 Muat Desa Tersimpan", "📂 Load Saved Village"),
-            _onLoadSave, primary: false, fontSize: 13));
-        actionRow.Children.Add(NusantaraTheme.PillButton(
-            _lang == Language.Indonesian ? "🌐 Bahasa: Indonesia (Ganti EN)" : "🌐 Language: English (Switch ID)",
+            _onLoadSave, primary: false, fontSize: 13);
+        loadBtn.Margin = new Thickness(0, 0, 10, 8);
+        actionRow.Children.Add(loadBtn);
+
+        var langBtn = NusantaraTheme.PillButton(
+            _lang == Language.Indonesian ? "🌐 ID / EN" : "🌐 EN / ID",
             () => _onChangeLanguage(_lang == Language.Indonesian ? Language.English : Language.Indonesian),
-            primary: false, fontSize: 13));
+            primary: false, fontSize: 13);
+        langBtn.Margin = new Thickness(0, 0, 10, 8);
+        actionRow.Children.Add(langBtn);
+
+        var exitBtn = NusantaraTheme.PillButton(
+            Loc.T(_lang, "⏻ Keluar Game", "⏻ Exit Game"),
+            _onExitGame, primary: false,
+            accentBg: NusantaraTheme.Brush(NusantaraTheme.GentengRed, 0.28),
+            fontSize: 13);
+        exitBtn.BorderBrush = NusantaraTheme.GentengRedBrush;
+        exitBtn.Foreground = NusantaraTheme.LontarTextBrush;
+        exitBtn.Margin = new Thickness(0, 0, 0, 8);
+        actionRow.Children.Add(exitBtn);
         leftStack.Children.Add(actionRow);
 
         // Proud developer & studio credit

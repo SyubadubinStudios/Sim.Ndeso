@@ -11,4 +11,7 @@
     <PackageReference Include="Blitz.Net.Audio" Version="1.0.0" />
     <PackageReference Include="Blitz.Net.Audio.OpenAL" Version="1.0.0" />
   </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\Sprites\*.png" />
+  </ItemGroup>
 </Project>

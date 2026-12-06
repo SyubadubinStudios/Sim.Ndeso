@@ -8,7 +8,7 @@
   <b>City Builder 2D Isometrik Kampung Indonesia — Dibangun dengan .NET 10, Avalonia UI &amp; Blitz.Net</b><br/>
   <i>“Bangun kampung, hadapi takdir, kelola warga... dan jangan lupa, ada pocong di kuburan RW 04.”</i><br/><br/>
   <a href="README.md">🇬🇧 Read in English</a> ·
-  <a href="https://github.com/SyubadubinStudios/Sim.Ndeso/releases/tag/v1.0.0">⬇️ Unduh v1.0.0</a> ·
+  <a href="https://github.com/SyubadubinStudios/Sim.Ndeso/releases/tag/v1.1.0">⬇️ Unduh v1.1.0</a> ·
   <a href="docs/gameplay-guide.id.md">📖 Panduan Bermain</a> ·
   <a href="docs/architecture.id.md">⚙️ Arsitektur Teknis</a> ·
   <a href="docs/marketing/SOCIAL-KIT.md">📣 Konten Sosmed</a>
@@ -33,19 +33,19 @@
 
 ---
 
-## Unduh Installer Resmi (`v1.0.0`)
+## Unduh Installer Resmi (`v1.1.0`)
 
-Semua paket bersifat *self-contained* — **tidak perlu menginstal .NET Runtime terlebih dahulu**! Unduh langsung dari [GitHub Releases (`v1.0.0`)](https://github.com/SyubadubinStudios/Sim.Ndeso/releases/tag/v1.0.0):
+Semua paket bersifat *self-contained* — **tidak perlu menginstal .NET Runtime terlebih dahulu**! Unduh langsung dari [GitHub Releases (`v1.1.0`)](https://github.com/SyubadubinStudios/Sim.Ndeso/releases/tag/v1.1.0):
 
 | Platform | Installer / Paket | Cara Instalasi |
 |---|---|---|
-| **Windows (x64)** | [`SimNdeso-1.0.0-win-x64-Setup.exe`](https://github.com/SyubadubinStudios/Sim.Ndeso/releases/download/v1.0.0/SimNdeso-1.0.0-win-x64-Setup.exe) | Klik dua kali installer (lengkap dengan shortcut Start Menu & Desktop) |
-| **Windows Portable** | [`SimNdeso-1.0.0-win-x64-portable.zip`](https://github.com/SyubadubinStudios/Sim.Ndeso/releases/download/v1.0.0/SimNdeso-1.0.0-win-x64-portable.zip) | Ekstrak ZIP lalu jalankan `SimNdeso.Desktop.exe` |
-| **Linux (Debian / Ubuntu / Mint)** | [`sim-ndeso_1.0.0_amd64.deb`](https://github.com/SyubadubinStudios/Sim.Ndeso/releases/download/v1.0.0/sim-ndeso_1.0.0_amd64.deb) | `sudo apt install ./sim-ndeso_1.0.0_amd64.deb` lalu jalankan `sim-ndeso` |
-| **Linux (Universal)** | [`SimNdeso-1.0.0-linux-x64.tar.gz`](https://github.com/SyubadubinStudios/Sim.Ndeso/releases/download/v1.0.0/SimNdeso-1.0.0-linux-x64.tar.gz) | Ekstrak lalu jalankan `./install.sh` |
-| **macOS (Apple Silicon M1–M4)** | [`SimNdeso-1.0.0-osx-arm64.tar.gz`](https://github.com/SyubadubinStudios/Sim.Ndeso/releases/download/v1.0.0/SimNdeso-1.0.0-osx-arm64.tar.gz) | Ekstrak & klik dua kali `Install Sim Ndeso.command` (atau salin `Sim Ndeso.app` ke Applications) |
-| **macOS (Intel x64)** | [`SimNdeso-1.0.0-osx-x64.tar.gz`](https://github.com/SyubadubinStudios/Sim.Ndeso/releases/download/v1.0.0/SimNdeso-1.0.0-osx-x64.tar.gz) | Ekstrak & klik dua kali `Install Sim Ndeso.command` (atau salin `Sim Ndeso.app` ke Applications) |
-| **Checksum Verifikasi** | [`SHA256SUMS.txt`](https://github.com/SyubadubinStudios/Sim.Ndeso/releases/download/v1.0.0/SHA256SUMS.txt) | Verifikasi keutuhan berkas via `sha256sum -c SHA256SUMS.txt` |
+| **Windows (x64)** | [`SimNdeso-1.1.0-win-x64-Setup.exe`](https://github.com/SyubadubinStudios/Sim.Ndeso/releases/download/v1.1.0/SimNdeso-1.1.0-win-x64-Setup.exe) | Klik dua kali installer (lengkap dengan shortcut Start Menu & Desktop) |
+| **Windows Portable** | [`SimNdeso-1.1.0-win-x64-portable.zip`](https://github.com/SyubadubinStudios/Sim.Ndeso/releases/download/v1.1.0/SimNdeso-1.1.0-win-x64-portable.zip) | Ekstrak ZIP lalu jalankan `SimNdeso.Desktop.exe` |
+| **Linux (Debian / Ubuntu / Mint)** | [`sim-ndeso_1.1.0_amd64.deb`](https://github.com/SyubadubinStudios/Sim.Ndeso/releases/download/v1.1.0/sim-ndeso_1.1.0_amd64.deb) | `sudo apt install ./sim-ndeso_1.1.0_amd64.deb` lalu jalankan `sim-ndeso` |
+| **Linux (Universal)** | [`SimNdeso-1.1.0-linux-x64.tar.gz`](https://github.com/SyubadubinStudios/Sim.Ndeso/releases/download/v1.1.0/SimNdeso-1.1.0-linux-x64.tar.gz) | Ekstrak lalu jalankan `./install.sh` |
+| **macOS (Apple Silicon M1–M4)** | [`SimNdeso-1.1.0-osx-arm64.tar.gz`](https://github.com/SyubadubinStudios/Sim.Ndeso/releases/download/v1.1.0/SimNdeso-1.1.0-osx-arm64.tar.gz) | Ekstrak & klik dua kali `Install Sim Ndeso.command` (atau salin `Sim Ndeso.app` ke Applications) |
+| **macOS (Intel x64)** | [`SimNdeso-1.1.0-osx-x64.tar.gz`](https://github.com/SyubadubinStudios/Sim.Ndeso/releases/download/v1.1.0/SimNdeso-1.1.0-osx-x64.tar.gz) | Ekstrak & klik dua kali `Install Sim Ndeso.command` (atau salin `Sim Ndeso.app` ke Applications) |
+| **Checksum Verifikasi** | [`SHA256SUMS.txt`](https://github.com/SyubadubinStudios/Sim.Ndeso/releases/download/v1.1.0/SHA256SUMS.txt) | Verifikasi keutuhan berkas via `sha256sum -c SHA256SUMS.txt` |
 
 ---
 
