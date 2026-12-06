@@ -1,0 +1,16 @@
+<Project>
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <Deterministic>true</Deterministic>
+    <Authors>Ariana Mischa Fadhila — Syubadubin Studios</Authors>
+    <Company>Syubadubin Studios</Company>
+    <Product>Sim Ndeso</Product>
+    <Description>2D Isometric Indonesian Village City Builder built with .NET 10, Avalonia UI, and Blitz.Net</Description>
+    <Copyright>Copyright (c) 2026 Ariana Mischa Fadhila, Syubadubin Studios</Copyright>
+    <Version>1.0.0</Version>
+  </PropertyGroup>
+</Project>

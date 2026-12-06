@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>SimNdeso.Core</RootNamespace>
+    <AssemblyName>SimNdeso.Core</AssemblyName>
+  </PropertyGroup>
+</Project>

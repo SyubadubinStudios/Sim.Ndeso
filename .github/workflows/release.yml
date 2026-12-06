@@ -1,0 +1,70 @@
+name: Build & Publish Cross-Platform Installers
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v1.0.0)"
+        required: true
+        default: "v1.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  macos-dmg:
+    name: Build Native macOS DMG (${{ matrix.rid }})
+    runs-on: macos-latest
+    strategy:
+      matrix:
+        rid: [osx-arm64, osx-x64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Publish macOS Self-Contained
+        run: |
+          dotnet publish src/SimNdeso.Desktop/SimNdeso.Desktop.csproj \
+            -c Release -r ${{ matrix.rid }} --self-contained true \
+            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true \
+            -p:DebugType=None -o publish/${{ matrix.rid }}
+      - name: Assemble .app & .dmg
+        run: |
+          TAG="${{ inputs.tag }}"
+          VER="${TAG#v}"
+          mkdir -p "dmg-stage/Sim Ndeso.app/Contents/MacOS" "dmg-stage/Sim Ndeso.app/Contents/Resources"
+          cp -R publish/${{ matrix.rid }}/* "dmg-stage/Sim Ndeso.app/Contents/MacOS/"
+          chmod +x "dmg-stage/Sim Ndeso.app/Contents/MacOS/SimNdeso.Desktop"
+          python3 -c "
+          import struct, io
+          from pathlib import Path
+          from PIL import Image
+          base = Image.open('src/SimNdeso.Desktop/Assets/simndeso-icon.png').convert('RGBA')
+          chunks = bytearray()
+          for tag, sz in [(b'ic07', 128), (b'ic08', 256), (b'ic09', 512)]:
+              b = io.BytesIO(); base.resize((sz, sz)).save(b, format='PNG'); d = b.getvalue()
+              chunks += tag + struct.pack('>I', len(d) + 8) + d
+          Path('dmg-stage/Sim Ndeso.app/Contents/Resources/simndeso.icns').write_bytes(b'icns' + struct.pack('>I', len(chunks) + 8) + bytes(chunks))
+          " || true
+          cat > "dmg-stage/Sim Ndeso.app/Contents/Info.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>CFBundleName</key><string>Sim Ndeso</string>
+            <key>CFBundleIdentifier</key><string>com.syubadubinstudios.simndeso</string>
+            <key>CFBundleVersion</key><string>${VER}</string>
+            <key>CFBundleShortVersionString</key><string>${VER}</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleExecutable</key><string>SimNdeso.Desktop</string>
+            <key>CFBundleIconFile</key><string>simndeso.icns</string>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict></plist>
+          EOF
+          ln -s /Applications dmg-stage/Applications
+          hdiutil create -volname "Sim Ndeso ${VER}" -srcfolder dmg-stage -ov -format UDZO "SimNdeso-${VER}-${{ matrix.rid }}.dmg"
+      - name: Attach DMG to Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload "${{ inputs.tag }}" "SimNdeso-${{ inputs.tag#v }}-${{ matrix.rid }}.dmg" --clobber

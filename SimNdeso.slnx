@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/SimNdeso.Core/SimNdeso.Core.csproj" />
+    <Project Path="src/SimNdeso.Engine/SimNdeso.Engine.csproj" />
+    <Project Path="src/SimNdeso.Desktop/SimNdeso.Desktop.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/SimNdeso.Tests/SimNdeso.Tests.csproj" />
+  </Folder>
+</Solution>

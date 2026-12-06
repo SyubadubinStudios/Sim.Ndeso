@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>SimNdeso.Engine</RootNamespace>
+    <AssemblyName>SimNdeso.Engine</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\SimNdeso.Core\SimNdeso.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Blitz.Net" Version="1.0.0" />
+    <PackageReference Include="Blitz.Net.Audio" Version="1.0.0" />
+    <PackageReference Include="Blitz.Net.Audio.OpenAL" Version="1.0.0" />
+  </ItemGroup>
+</Project>

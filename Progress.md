@@ -1,0 +1,38 @@
+# Sim Ndeso — Development Progress (`Progress.md`)
+
+> **Developer**: Ariana Mischa Fadhila — **Syubadubin Studios**  
+> **Stack**: .NET 10 · Avalonia UI · Blitz.Net (`Blitz.Net`, `Blitz.Net.Avalonia`, `Blitz.Net.Audio`, `Blitz.Net.Audio.OpenAL`)
+
+---
+
+## Overall Status
+
+| Phase | Area | Status | Notes |
+|---|---|---|---|
+| 1 | Architecture, UI Design Tokens & Planning | ✅ Done | `PLAN.md` & `Progress.md` created; Pendopo Teak & Brass design system defined |
+| 1b | 2D Art Assets (Rodin MCP / GPT Image Flare) | ✅ Done | Village crest icon, twilight hero diorama, Carik Desa portrait, Kuburan RW 04 folklore card |
+| 2 | `.NET 10` Solution Scaffolding | ✅ Done | `SimNdeso.slnx`, `SimNdeso.Core`, `SimNdeso.Engine`, `SimNdeso.Desktop`, `SimNdeso.Tests` |
+| 3 | `SimNdeso.Core` Simulation Engine | ✅ Done | 48 buildings, 10 zones, NPCs, RT/RW, Weton calendar, economy, Pilkades, spirits, UFOs, disasters, gossip, 5 end-game paths, JSON save/load |
+| 4 | `SimNdeso.Engine` Isometric Renderer & Audio | ✅ Done | Pre-baked 64×84 isometric sprite atlas, frustum culling, Blitz.Net 2D `LightingSystem` & `PostProcessor`, particles, procedural Pelog Gamelan & Kentongan SFX |
+| 5 | `SimNdeso.Desktop` Avalonia UI/UX | ✅ Done | Floating Double-Bezel Nusantara HUD, live minimap, sparklines, bilingual ID/EN, decision & about modals |
+| 6 | Automated Tests & Visual QA | ✅ Done | 12/12 xUnit tests passing, 0 warnings/errors, visual polish pass verified via live screenshots |
+| 7 | Screenshots & Bilingual Documentation | ✅ Done | 6 live screenshots captured + full EN & ID `README`, `architecture`, and `gameplay-guide` |
+
+---
+
+## Milestone Log
+
+### 2026-12-06 — Full Solution Delivery & Visual Polish
+- Verified `.NET 10` SDK and NuGet packages `Blitz.Net 1.0.0`, `Blitz.Net.Avalonia 1.0.0`, `Blitz.Net.Audio 1.0.0`, `Blitz.Net.Audio.OpenAL 1.0.0`.
+- Generated 4 bespoke 2D game illustrations with Rodin MCP (`GenerateImageWithGptImageFlare`) stored in `assets/art/` and optimized desktop resources + `.ico` in `src/SimNdeso.Desktop/Assets/`.
+- Implemented `SimNdeso.Core` with contiguous `TileData[]` map storage, `FrozenDictionary` 48-building catalog, 4 playable scenarios, 4 RW governance tracker, dynamic 8-commodity market, Javanese Weton calendar, Pilkades elections, 6 Nusantara mystical entities, UFO/Crop Circle/Alien rare phenomena, natural & social disasters, Grup WA rumor feed, and 5 end-game village paths.
+- Implemented `SimNdeso.Engine` on `Blitz.Net` featuring pre-baked pixel-shaded isometric sprites, 16-state road & canal auto-tiling, frustum-culled depth-sorted rendering, live waving flags, spinning Pasar Malam Bianglala Ferris wheel, pooled 2D dynamic lighting & bloom, weather/firefly/confetti particles, and procedural Javanese Pelog Gamelan music & Kentongan SFX.
+- Built `SimNdeso.Desktop` on Avalonia 11 hosting `BlitzView` with Pendopo Teak & Gamelan Brass Double-Bezel HUD, interactive minimap, commodity sparklines, full live `ID`/`EN` switching, and `--capture-screenshots` automation.
+- Executed visual QA pass across all 6 live screenshots: tuned night lighting & bloom intensity for cinematic clarity, fixed DPI-aware screenshot capture, added full English header translations, and enabled modal heading wrapping.
+- Verified `dotnet test SimNdeso.slnx` (12/12 passing, 0 warnings) and authored complete bilingual documentation (`README.md`, `README.id.md`, `docs/architecture*.md`, `docs/gameplay-guide*.md`).
+
+### 2026-12-07 — Repository Migration, Social Marketing Kit & Cross-Platform Release `v1.0.0`
+- Migrated full solution cleanly to `C:\experiment\syubadubin\Sim.Ndeso` (`github.com/SyubadubinStudios/Sim.Ndeso`).
+- Generated 4 original social media marketing illustrations via Rodin MCP (`GenerateImageWithGptImageFlare`) and composed 8 ready-to-publish marketing visuals (including 4 annotated live in-game screenshots) in `docs/marketing/` + `docs/marketing/SOCIAL-KIT.md`.
+- Built self-contained cross-platform installers for **Windows (`Setup.exe` via Inno Setup 6 + `portable.zip`)**, **Linux (`amd64.deb` + universal `.tar.gz`)**, and **macOS (`osx-arm64` & `osx-x64` `.app` bundles)** plus `SHA256SUMS.txt` and GitHub Actions workflow `.github/workflows/release.yml`.
+- Updated `README.md` and `README.id.md` with direct release download links and marketing gallery previews.
