@@ -24,6 +24,9 @@ public sealed class Villager
     public VillagerState State { get; set; } = VillagerState.Walking;
     public float StateTimer { get; set; }
     public float WalkPhase { get; set; }
+    /// <summary>Isometric movement facing: 0=SE (down-right), 1=SW (down-left), 2=NW (up-left), 3=NE (up-right).</summary>
+    public byte FacingDir { get; set; }
+    public bool IsMoving { get; set; }
     public int RwId { get; set; } = 1;
 }
 
@@ -37,9 +40,36 @@ public sealed class MysticalEntity
     public float TargetY { get; set; }
     public float Health { get; set; } = 100f;
     public float AnimPhase { get; set; }
+    /// <summary>Isometric movement facing: 0=SE, 1=SW, 2=NW, 3=NE.</summary>
+    public byte FacingDir { get; set; }
     public float AgeSeconds { get; set; }
     public int OriginRw { get; set; } = 4;
     public bool Active { get; set; } = true;
+}
+
+public static class IsoDirectionMath
+{
+    public const byte SE = 0; // +gx (screen down-right)
+    public const byte SW = 1; // +gy (screen down-left)
+    public const byte NW = 2; // -gx (screen up-left)
+    public const byte NE = 3; // -gy (screen up-right)
+
+    /// <summary>
+    /// Converts a grid-space velocity vector (dx, dy) into exact 4-way isometric facing
+    /// matching IsoMath (screenX = (gx - gy)*64, screenY = (gx + gy)*32).
+    /// </summary>
+    public static byte FromGridDelta(float dx, float dy, byte fallback = SE)
+    {
+        if (dx * dx + dy * dy < 1e-6f) return fallback;
+        float sdx = dx - dy;
+        float sdy = dx + dy;
+        if (sdy >= 0f)
+            return sdx >= 0f ? SE : SW;
+        return sdx >= 0f ? NE : NW;
+    }
+
+    /// <summary>Returns true when the facing points screen-left (SW or NW).</summary>
+    public static bool IsFacingLeft(byte isoDir) => isoDir is SW or NW;
 }
 
 public sealed class RarePhenomenonState

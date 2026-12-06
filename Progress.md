@@ -44,3 +44,14 @@
 - Refreshed all live screenshots, social marketing cards, bilingual READMEs, and cross-platform `v1.1.0` installers.
 - Generated 9 transparent 4×2 isometric sprite sheets via Rodin MCP (`GenerateImageWithGptImageFlare`) and sliced 77 hand-painted PNG sprites (`tools/slice_rodin_sprites.py`, 1.86 MB embedded in `SimNdeso.Engine`) covering every building, farm, forest canopy, 10 villager professions, 6 Nusantara spirits, 4 village vehicles, UFO saucer, and spotted cow.
 - Visually verified all live screenshots & refreshed all 8 social media marketing cards in `docs/marketing/`.
+
+### 2026-12-07 — `v1.2.0` 4-Direction Keyframe Animations, LHD Traffic & Seamless 2:1 Crops/Foliage
+- Generated 16 transparent Rodin MCP (GPT Image Flare) animated sprite sheets and sliced **282 crisp HD sprites** (`2.54 MB` embedded in `SimNdeso.Engine`) with uniform per-sheet animation scaling and stray-speck removal (`tools/slice_rodin_sprites.py`):
+  - **10/10 Villager Professions** (`Petani, Kyai, Hansip, PerangkatDesa, Guru, Pedagang, Nelayan, TukangBangunan, Preman, Dukun`): genuine **4 isometric directions (`SE/SW/NE/NW`) × 4 walk keyframes** (`160` sprites) locked to exact `IsoDirectionMath` screen velocity, with calm standing pose when idle.
+  - **6/6 Nusantara Ghosts** (`Pocong, Kuntilanak, Genderuwo, Tuyul, WeweGombel, Leak`): genuine **4-frame keyframe animations × 2 horizontal sides** (`48` sprites), including synchronized 4-stage Pocong hop physics (crouch → launch → apex → land) and grounded Tuyul/Genderuwo stride.
+  - **4/4 Indonesian Vehicles** (`Angkot, PikapSayur, MotorOjek, Becak`): genuine **4 isometric directions (`SE/SW/NW/NE`)** with front & rear views, Indonesian **Left-Hand Traffic (LHD)** lane offsets so opposing vehicles pass cleanly without collisions, and directional night headlights.
+  - **Zero-Allocation Isometric Depth-Sorting**: Per-diagonal `O(N)` entity buckets interleave vehicles, villagers, and spirits cleanly behind/in front of village roofs and landmarks.
+- **Seamless Crops, Ground Tiles & Base-Free Trees**:
+  - Replaced all crop tiles (`Sawah`, new golden `SawahPanen` patchwork variant, `Jagung`, `Singkong`, `Cabai`, `Bawang`, `Tebu`) and projected all ground-hugging sports courts/ponds/pastures mathematically to exact **2:1 (`128×64`) isometric footprints** with smooth feathered rims — completely eliminating tile stacking and dark cliff borders.
+  - Replaced `PohonBeringin`, 6 woodland `forest_0..5` groves, and `deco_Hibiscus` with **base-free isolated trees** + soft elliptical contact shadows and organically feathered `deco_Wildflowers` meadow patches.
+- Verified `14/14` passing xUnit tests (`0` warnings/errors), visually inspected all 7 refreshed live screenshots (including `07-farmland-traffic.png`), refreshed social marketing cards, and published cross-platform `v1.2.0` installers.

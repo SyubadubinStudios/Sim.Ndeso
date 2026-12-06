@@ -49,6 +49,53 @@ public sealed class EngineRenderTests
 
         Assert.True(hasVariance, "Rendered Blitz.Net framebuffer should contain visible village artwork.");
         Assert.True(game.Atlas.Buildings.Count >= 40);
+        Assert.Equal(6, game.Atlas.ForestCanopies.Length);
+        Assert.NotNull(game.Atlas.SawahPanen);
+        Assert.NotNull(game.Atlas.DecoWildflowers);
+        Assert.NotNull(game.Atlas.DecoHibiscus);
         Assert.True(sw.Elapsed.TotalSeconds < 10.0, $"30 headless frames took {sw.Elapsed.TotalSeconds:0.##}s");
+    }
+
+    [Fact]
+    public void IsoDirectionMath_AllFourIsometricAxes_MatchScreenVelocity()
+    {
+        Assert.Equal(IsoDirectionMath.SE, IsoDirectionMath.FromGridDelta(1f, 0f));  // +gx -> screen (+x, +y)
+        Assert.Equal(IsoDirectionMath.SW, IsoDirectionMath.FromGridDelta(0f, 1f));  // +gy -> screen (-x, +y)
+        Assert.Equal(IsoDirectionMath.NW, IsoDirectionMath.FromGridDelta(-1f, 0f)); // -gx -> screen (-x, -y)
+        Assert.Equal(IsoDirectionMath.NE, IsoDirectionMath.FromGridDelta(0f, -1f)); // -gy -> screen (+x, -y)
+
+        Assert.False(IsoDirectionMath.IsFacingLeft(IsoDirectionMath.SE));
+        Assert.False(IsoDirectionMath.IsFacingLeft(IsoDirectionMath.NE));
+        Assert.True(IsoDirectionMath.IsFacingLeft(IsoDirectionMath.SW));
+        Assert.True(IsoDirectionMath.IsFacingLeft(IsoDirectionMath.NW));
+    }
+
+    [Fact]
+    public void EntitySpriteAtlas_LoadsAllFourDirectionsAndKeyframes_ForEveryMovingEntity()
+    {
+        var atlas = new EntitySpriteAtlas();
+
+        foreach (Profession prof in Enum.GetValues<Profession>())
+        {
+            Assert.True(atlas.VillagerAnims.ContainsKey(prof));
+            for (byte d = 0; d < 4; d++)
+                for (int f = 0; f < EntitySpriteAtlas.AnimFrameCount; f++)
+                    Assert.NotNull(atlas.GetVillagerFrame(prof, d, f));
+        }
+
+        foreach (MysticalCreatureType ghost in Enum.GetValues<MysticalCreatureType>())
+        {
+            Assert.True(atlas.GhostAnims.ContainsKey(ghost));
+            for (byte d = 0; d < 4; d++)
+                for (int f = 0; f < EntitySpriteAtlas.AnimFrameCount; f++)
+                    Assert.NotNull(atlas.GetGhostFrame(ghost, d, f));
+        }
+
+        foreach (VillageVehicleKind veh in Enum.GetValues<VillageVehicleKind>())
+        {
+            Assert.True(atlas.VehicleDirs.ContainsKey(veh));
+            for (byte d = 0; d < 4; d++)
+                Assert.NotNull(atlas.GetVehicleDir(veh, d));
+        }
     }
 }

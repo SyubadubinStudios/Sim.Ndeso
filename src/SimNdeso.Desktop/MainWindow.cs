@@ -104,7 +104,7 @@ public sealed class MainWindow : Window
         Title = "Sim Ndeso — Syubadubin Studios";
         Icon = new WindowIcon(AssetLoader.Open(new Uri("avares://SimNdeso.Desktop/Assets/simndeso.ico")));
         Width = 1360;
-        Height = 800;
+        Height = 748;
         MinWidth = 1080;
         MinHeight = 660;
         Background = NusantaraTheme.TeakVoidBrush;
@@ -1190,7 +1190,12 @@ public sealed class MainWindow : Window
         grid.Children.Add(centerRow);
 
         // Bottom-Right: Map Overlays + Zoom + Syubadubin Studios Attribution
-        var rightStack = new StackPanel { Spacing = 6, HorizontalAlignment = HorizontalAlignment.Right };
+        var rightStack = new StackPanel
+        {
+            Spacing = 6,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Bottom
+        };
         var ovInner = new StackPanel { Spacing = 6 };
         ovInner.Children.Add(_overlayBar);
 
@@ -1539,21 +1544,39 @@ public sealed class MainWindow : Window
         // 1. Title & Scenario Launcher Screen
         SaveWindowPng(Path.Combine(outDir, "01-title-screen.png"));
 
-        // 2. Daylight Desa Sukamaju (build Masjid, Alun-Alun & Pasar Malam for rich HD vista!)
+        // 2. Daylight Desa Sukamaju (build Masjid, Alun-Alun, Pasar Malam & rich farmland patchwork!)
         StartScenario(ScenarioId.Sukamaju);
         _game.Simulation.TryPlaceBuilding(21, 14, BuildingType.AlunAlun, out _, out _);
         _game.Simulation.TryPlaceBuilding(22, 13, BuildingType.Masjid, out _, out _);
         _game.Simulation.TryPlaceBuilding(23, 16, BuildingType.PasarMalam, out _, out _);
+        // Enrich RW 02 Sawah Kulon with diverse seamless crops for visual showcase
+        _game.Simulation.TryPlaceBuilding(7, 15, BuildingType.Sawah, out _, out _);
+        _game.Simulation.TryPlaceBuilding(6, 15, BuildingType.Sawah, out _, out _);
+        _game.Simulation.TryPlaceBuilding(7, 18, BuildingType.Singkong, out _, out _);
+        _game.Simulation.TryPlaceBuilding(8, 18, BuildingType.Bawang, out _, out _);
+        _game.Simulation.TryPlaceBuilding(6, 17, BuildingType.Tebu, out _, out _);
+        for (int ty = 14; ty <= 19; ty++)
+            for (int tx = 6; tx <= 10; tx++)
+                _game.Simulation.GetTileRef(tx, ty).GrowthProgress = 1f;
         _game.CenterCameraOnTile(18.0f, 15.8f);
         _game.ZoomBy(0.06f);
         _activeRightTab = 0;
         RebuildRightTabs();
         _rightPanelDirty = true;
         RefreshHud();
-        await Task.Delay(350);
+        InvalidateMeasure();
+        InvalidateArrange();
         UpdateLayout();
-        await Task.Delay(600);
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Render);
+        await Task.Delay(750);
         SaveWindowPng(Path.Combine(outDir, "02-village-daylight.png"));
+
+        // 2b. Dedicated Farmland, Seamless Sawah & Living Traffic Close-Up (RW 02 Sawah Kulon + River Bridge!)
+        _game.CenterCameraOnTile(10.5f, 16.5f);
+        _game.ZoomBy(0.16f);
+        await Task.Delay(650);
+        SaveWindowPng(Path.Combine(outDir, "07-farmland-traffic.png"));
+        _game.ZoomBy(-0.16f);
 
         // 3. Malam Jumat Kliwon at Kuburan RW 04 with Pocong, Kuntilanak & Dynamic 2D Lighting!
         _game.Simulation.SetTimePreset(21.4f, setJumatKliwon: true);
@@ -1611,6 +1634,8 @@ public sealed class MainWindow : Window
 
     private void SaveWindowPng(string path)
     {
+        Measure(ClientSize);
+        Arrange(new Rect(ClientSize));
         UpdateLayout();
         double scale = RenderScaling <= 0 ? 1.0 : RenderScaling;
         var pxSize = new PixelSize(

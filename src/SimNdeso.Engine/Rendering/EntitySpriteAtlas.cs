@@ -18,26 +18,46 @@ public enum VillageVehicleKind : byte
 /// </summary>
 public sealed class EntitySpriteAtlas
 {
-    public const int CharW = 44;
-    public const int CharH = 62;
-    public const int CharAnchorX = 22;
-    public const int CharAnchorY = 58;
+    public const int CharW = 46;
+    public const int CharH = 64;
+    public const int CharAnchorX = 23;
+    public const int CharAnchorY = 60;
 
-    public const int GhostW = 58;
-    public const int GhostH = 76;
-    public const int GhostAnchorX = 29;
-    public const int GhostAnchorY = 70;
+    public const int GhostW = 62;
+    public const int GhostH = 80;
+    public const int GhostAnchorX = 31;
+    public const int GhostAnchorY = 74;
 
-    public const int VehW = 76;
-    public const int VehH = 58;
-    public const int VehAnchorX = 38;
-    public const int VehAnchorY = 46;
+    public const int VehW = 80;
+    public const int VehH = 62;
+    public const int VehAnchorX = 40;
+    public const int VehAnchorY = 49;
 
+    public const int AnimFrameCount = 4;
+    private static readonly string[] DirSuffixes = ["SE", "SW", "NW", "NE"];
+
+    /// <summary>10 professions x [4 isometric dirs (SE/SW/NW/NE), 4 walk keyframes].</summary>
+    public readonly Dictionary<Profession, Texture2D[,]> VillagerAnims = [];
+    /// <summary>6 folklore ghosts x [2 horizontal sides (0=Right, 1=Left), 4 keyframes].</summary>
+    public readonly Dictionary<MysticalCreatureType, Texture2D[,]> GhostAnims = [];
+    /// <summary>4 village vehicles x [4 isometric dirs (SE/SW/NW/NE)].</summary>
+    public readonly Dictionary<VillageVehicleKind, Texture2D[]> VehicleDirs = [];
+
+    // Legacy quick-access aliases kept for any external callers/tests
     public readonly Dictionary<Profession, Texture2D[]> Villagers = [];
     public readonly Dictionary<MysticalCreatureType, Texture2D[]> Ghosts = [];
-    public readonly Dictionary<VillageVehicleKind, Texture2D[]> Vehicles = []; // [0]=NW-SE axis, [1]=NE-SW axis
+    public readonly Dictionary<VillageVehicleKind, Texture2D[]> Vehicles = [];
     public Texture2D UfoSaucer = null!;
     public Texture2D CowSprite = null!;
+
+    public Texture2D GetVillagerFrame(Profession prof, byte isoDir, int frame) =>
+        VillagerAnims[prof][isoDir & 3, frame & 3];
+
+    public Texture2D GetGhostFrame(MysticalCreatureType kind, byte isoDir, int frame) =>
+        GhostAnims[kind][IsoDirectionMath.IsFacingLeft(isoDir) ? 1 : 0, frame & 3];
+
+    public Texture2D GetVehicleDir(VillageVehicleKind kind, byte isoDir) =>
+        VehicleDirs[kind][isoDir & 3];
 
     private static readonly Color Skin = new(218, 166, 122);
     private static readonly Color SkinShade = new(184, 134, 94);
@@ -61,20 +81,48 @@ public sealed class EntitySpriteAtlas
 
         foreach (Profession prof in Enum.GetValues<Profession>())
         {
-            if (RodinSpriteLoader.TryLoad($"char_{prof}") is { } painted)
+            var anim = new Texture2D[4, AnimFrameCount];
+            bool allLoaded = true;
+            for (int d = 0; d < 4 && allLoaded; d++)
             {
-                Villagers[prof] = [painted, RodinSpriteLoader.FlipHorizontal(painted)];
+                for (int f = 0; f < AnimFrameCount; f++)
+                {
+                    if (RodinSpriteLoader.TryLoad($"char_{prof}_{DirSuffixes[d]}_{f}") is { } frameTex)
+                        anim[d, f] = frameTex;
+                    else
+                    {
+                        allLoaded = false;
+                        break;
+                    }
+                }
+            }
+
+            if (allLoaded)
+            {
+                VillagerAnims[prof] = anim;
+                Villagers[prof] = [anim[IsoDirectionMath.SE, 0], anim[IsoDirectionMath.SW, 0]];
                 continue;
             }
-            var frames = new Texture2D[2];
-            for (int f = 0; f < 2; f++)
+
+            // Procedural fallback (guaranteed non-null 4x4 grid)
+            var fallbackFrames = new Texture2D[AnimFrameCount];
+            int[] steps = [-2, 0, 2, 0];
+            for (int f = 0; f < AnimFrameCount; f++)
             {
                 c.Clear();
-                int step = f == 0 ? -2 : 2;
-                DrawVillager(c, cx, by, prof, step);
-                frames[f] = c.ToTexture($"Char_{prof}_{f}");
+                DrawVillager(c, cx, by, prof, steps[f]);
+                fallbackFrames[f] = c.ToTexture($"Char_{prof}_{f}");
             }
-            Villagers[prof] = frames;
+            for (int f = 0; f < AnimFrameCount; f++)
+            {
+                var flipped = RodinSpriteLoader.FlipHorizontal(fallbackFrames[f]);
+                anim[IsoDirectionMath.SE, f] = fallbackFrames[f];
+                anim[IsoDirectionMath.NE, f] = fallbackFrames[f];
+                anim[IsoDirectionMath.SW, f] = flipped;
+                anim[IsoDirectionMath.NW, f] = flipped;
+            }
+            VillagerAnims[prof] = anim;
+            Villagers[prof] = [fallbackFrames[0], anim[IsoDirectionMath.SW, 0]];
         }
     }
 
@@ -188,19 +236,41 @@ public sealed class EntitySpriteAtlas
 
         foreach (MysticalCreatureType kind in Enum.GetValues<MysticalCreatureType>())
         {
-            if (RodinSpriteLoader.TryLoad($"ghost_{kind}") is { } painted)
+            var anim = new Texture2D[2, AnimFrameCount];
+            bool allLoaded = true;
+            for (int f = 0; f < AnimFrameCount; f++)
             {
-                Ghosts[kind] = [painted, RodinSpriteLoader.FlipHorizontal(painted)];
+                var right = RodinSpriteLoader.TryLoad($"ghost_{kind}_R_{f}");
+                var left = RodinSpriteLoader.TryLoad($"ghost_{kind}_L_{f}");
+                if (right is not null && left is not null)
+                {
+                    anim[0, f] = right;
+                    anim[1, f] = left;
+                }
+                else
+                {
+                    allLoaded = false;
+                    break;
+                }
+            }
+
+            if (allLoaded)
+            {
+                GhostAnims[kind] = anim;
+                Ghosts[kind] = [anim[0, 0], anim[1, 0]];
                 continue;
             }
-            var frames = new Texture2D[2];
-            for (int f = 0; f < 2; f++)
+
+            for (int f = 0; f < AnimFrameCount; f++)
             {
                 c.Clear();
-                DrawGhost(c, cx, by, kind, f);
-                frames[f] = c.ToTexture($"Ghost_{kind}_{f}");
+                DrawGhost(c, cx, by, kind, f & 1);
+                var tex = c.ToTexture($"Ghost_{kind}_{f}");
+                anim[0, f] = tex;
+                anim[1, f] = RodinSpriteLoader.FlipHorizontal(tex);
             }
-            Ghosts[kind] = frames;
+            GhostAnims[kind] = anim;
+            Ghosts[kind] = [anim[0, 0], anim[1, 0]];
         }
     }
 
@@ -291,20 +361,37 @@ public sealed class EntitySpriteAtlas
 
         foreach (VillageVehicleKind kind in Enum.GetValues<VillageVehicleKind>())
         {
-            var v0 = RodinSpriteLoader.TryLoad($"veh_{kind}_0");
-            var v1 = RodinSpriteLoader.TryLoad($"veh_{kind}_1");
-            if (v0 is not null && v1 is not null)
+            var dirs = new Texture2D[4];
+            bool allLoaded = true;
+            for (int d = 0; d < 4; d++)
             {
-                Vehicles[kind] = [v0, v1];
+                if (RodinSpriteLoader.TryLoad($"veh_{kind}_{DirSuffixes[d]}") is { } tex)
+                    dirs[d] = tex;
+                else
+                {
+                    allLoaded = false;
+                    break;
+                }
+            }
+
+            if (allLoaded)
+            {
+                VehicleDirs[kind] = dirs;
+                Vehicles[kind] = dirs;
                 continue;
             }
-            var dirs = new Texture2D[2];
-            for (int d = 0; d < 2; d++)
-            {
-                c.Clear();
-                DrawVehicle(c, cx, by, kind, flipX: d == 1);
-                dirs[d] = c.ToTexture($"Veh_{kind}_{d}");
-            }
+
+            c.Clear();
+            DrawVehicle(c, cx, by, kind, flipX: false);
+            var se = c.ToTexture($"Veh_{kind}_SE");
+            c.Clear();
+            DrawVehicle(c, cx, by, kind, flipX: true);
+            var sw = c.ToTexture($"Veh_{kind}_SW");
+            dirs[IsoDirectionMath.SE] = se;
+            dirs[IsoDirectionMath.SW] = sw;
+            dirs[IsoDirectionMath.NW] = sw;
+            dirs[IsoDirectionMath.NE] = se;
+            VehicleDirs[kind] = dirs;
             Vehicles[kind] = dirs;
         }
     }

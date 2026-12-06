@@ -26,7 +26,10 @@ public sealed class VillageSpriteAtlas
     public readonly Texture2D[] DirtRoads = new Texture2D[16];
     public readonly Texture2D[] AsphaltRoads = new Texture2D[16];
     public readonly Texture2D[] IrrigationCanals = new Texture2D[16];
-    public readonly Texture2D[] ForestCanopies = new Texture2D[4];
+    public readonly Texture2D[] ForestCanopies = new Texture2D[6];
+    public Texture2D? SawahPanen { get; private set; }
+    public Texture2D? DecoWildflowers { get; private set; }
+    public Texture2D? DecoHibiscus { get; private set; }
     public Texture2D BridgeEW = null!;
     public Texture2D BridgeNS = null!;
     public readonly Dictionary<BuildingType, Texture2D> Buildings = [];
@@ -198,11 +201,11 @@ public sealed class VillageSpriteAtlas
         c.SetPixel(x + 6, y - 3, new(242, 152, 42));
     }
 
-    /// <summary>Pre-bakes 4 lush tropical forest canopy clusters for automatic organic woodland rendering.</summary>
+    /// <summary>Pre-bakes 6 base-free tropical forest canopy compositions &amp; natural meadow accents.</summary>
     private void BakeForestCanopies()
     {
         var c = new IsoSpriteCanvas(BldgTexW, BldgTexH);
-        for (int v = 0; v < 4; v++)
+        for (int v = 0; v < ForestCanopies.Length; v++)
         {
             if (RodinSpriteLoader.TryLoad($"forest_{v}") is { } painted)
             {
@@ -211,18 +214,19 @@ public sealed class VillageSpriteAtlas
             }
             c.Clear();
             const int cx = BldgAnchorX, cy = BldgAnchorY;
-            if (v == 0)
+            int mode = v & 3;
+            if (mode == 0)
             {
                 c.DrawIllustratedTree(cx - 18, cy - 6, 20, 19, TeakDark, LeafDark, LeafMid, LeafHi);
                 c.DrawIllustratedTree(cx + 18, cy - 2, 18, 17, TeakDark, new(36, 98, 44), new(64, 144, 58), new(118, 188, 72));
                 c.DrawIllustratedTree(cx, cy + 8, 22, 20, TeakMid, LeafDark, LeafMid, LeafHi);
             }
-            else if (v == 1)
+            else if (mode == 1)
             {
                 c.DrawCoconutPalm(cx - 16, cy - 2, 44, -7);
                 c.DrawIllustratedTree(cx + 14, cy + 4, 20, 20, TeakDark, LeafDark, LeafMid, LeafHi);
             }
-            else if (v == 2)
+            else if (mode == 2)
             {
                 c.DrawIllustratedTree(cx - 12, cy - 4, 24, 22, TeakDark, new(32, 92, 42), new(58, 138, 54), new(116, 186, 70));
                 c.DrawCoconutPalm(cx + 18, cy + 6, 40, 8);
@@ -235,6 +239,10 @@ public sealed class VillageSpriteAtlas
             }
             ForestCanopies[v] = c.ToTexture($"ForestCanopy_{v}");
         }
+
+        SawahPanen = RodinSpriteLoader.TryLoad("bldg_SawahPanen");
+        DecoWildflowers = RodinSpriteLoader.TryLoad("deco_Wildflowers");
+        DecoHibiscus = RodinSpriteLoader.TryLoad("deco_Hibiscus");
     }
 
     private void BakeAutoTilesAndBridges()

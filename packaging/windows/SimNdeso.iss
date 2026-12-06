@@ -2,7 +2,7 @@
 ; Created by Ariana Mischa Fadhila — Syubadubin Studios
 
 #define MyAppName "Sim Ndeso"
-#define MyAppVersion "1.1.0"
+#define MyAppVersion "1.2.0"
 #define MyAppPublisher "Ariana Mischa Fadhila — Syubadubin Studios"
 #define MyAppURL "https://github.com/SyubadubinStudios/Sim.Ndeso"
 #define MyAppExeName "SimNdeso.Desktop.exe"

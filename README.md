@@ -8,7 +8,7 @@
   <b>2D Isometric Indonesian Village City Builder — Built with .NET 10, Avalonia UI &amp; Blitz.Net</b><br/>
   <i>“Bangun kampung, hadapi takdir, kelola warga... dan jangan lupa, ada pocong di kuburan RW 04.”</i><br/><br/>
   <a href="README.id.md">🇮🇩 Baca dalam Bahasa Indonesia</a> ·
-  <a href="https://github.com/SyubadubinStudios/Sim.Ndeso/releases/tag/v1.1.0">⬇️ Download v1.1.0</a> ·
+  <a href="https://github.com/SyubadubinStudios/Sim.Ndeso/releases/tag/v1.2.0">⬇️ Download v1.2.0</a> ·
   <a href="docs/gameplay-guide.md">📖 Gameplay Guide</a> ·
   <a href="docs/architecture.md">⚙️ Architecture</a> ·
   <a href="docs/marketing/SOCIAL-KIT.md">📣 Marketing Kit</a>
@@ -34,19 +34,19 @@
 
 ---
 
-## Download Installers (`v1.1.0`)
+## Download Installers (`v1.2.0`)
 
-Self-contained installers — **no .NET runtime installation required**! Grab the package for your OS from [GitHub Releases (`v1.1.0`)](https://github.com/SyubadubinStudios/Sim.Ndeso/releases/tag/v1.1.0):
+Self-contained installers — **no .NET runtime installation required**! Grab the package for your OS from [GitHub Releases (`v1.2.0`)](https://github.com/SyubadubinStudios/Sim.Ndeso/releases/tag/v1.2.0):
 
 | Platform | Installer / Package | How to Install |
 |---|---|---|
-| **Windows (x64)** | [`SimNdeso-1.1.0-win-x64-Setup.exe`](https://github.com/SyubadubinStudios/Sim.Ndeso/releases/download/v1.1.0/SimNdeso-1.1.0-win-x64-Setup.exe) | Double-click installer (includes Start Menu & optional Desktop shortcut) |
-| **Windows Portable** | [`SimNdeso-1.1.0-win-x64-portable.zip`](https://github.com/SyubadubinStudios/Sim.Ndeso/releases/download/v1.1.0/SimNdeso-1.1.0-win-x64-portable.zip) | Extract ZIP and launch `SimNdeso.Desktop.exe` |
-| **Linux (Debian / Ubuntu / Mint)** | [`sim-ndeso_1.1.0_amd64.deb`](https://github.com/SyubadubinStudios/Sim.Ndeso/releases/download/v1.1.0/sim-ndeso_1.1.0_amd64.deb) | `sudo apt install ./sim-ndeso_1.1.0_amd64.deb` then run `sim-ndeso` |
-| **Linux (Universal)** | [`SimNdeso-1.1.0-linux-x64.tar.gz`](https://github.com/SyubadubinStudios/Sim.Ndeso/releases/download/v1.1.0/SimNdeso-1.1.0-linux-x64.tar.gz) | Extract & run `./install.sh` (adds launcher + icon to `~/.local`) |
-| **macOS (Apple Silicon M1–M4)** | [`SimNdeso-1.1.0-osx-arm64.tar.gz`](https://github.com/SyubadubinStudios/Sim.Ndeso/releases/download/v1.1.0/SimNdeso-1.1.0-osx-arm64.tar.gz) | Extract & double-click `Install Sim Ndeso.command` (or drag `Sim Ndeso.app` to Applications) |
-| **macOS (Intel x64)** | [`SimNdeso-1.1.0-osx-x64.tar.gz`](https://github.com/SyubadubinStudios/Sim.Ndeso/releases/download/v1.1.0/SimNdeso-1.1.0-osx-x64.tar.gz) | Extract & double-click `Install Sim Ndeso.command` (or drag `Sim Ndeso.app` to Applications) |
-| **Checksums** | [`SHA256SUMS.txt`](https://github.com/SyubadubinStudios/Sim.Ndeso/releases/download/v1.1.0/SHA256SUMS.txt) | Verify download integrity via `sha256sum -c SHA256SUMS.txt` |
+| **Windows (x64)** | [`SimNdeso-1.2.0-win-x64-Setup.exe`](https://github.com/SyubadubinStudios/Sim.Ndeso/releases/download/v1.2.0/SimNdeso-1.2.0-win-x64-Setup.exe) | Double-click installer (includes Start Menu & optional Desktop shortcut) |
+| **Windows Portable** | [`SimNdeso-1.2.0-win-x64-portable.zip`](https://github.com/SyubadubinStudios/Sim.Ndeso/releases/download/v1.2.0/SimNdeso-1.2.0-win-x64-portable.zip) | Extract ZIP and launch `SimNdeso.Desktop.exe` |
+| **Linux (Debian / Ubuntu / Mint)** | [`sim-ndeso_1.2.0_amd64.deb`](https://github.com/SyubadubinStudios/Sim.Ndeso/releases/download/v1.2.0/sim-ndeso_1.2.0_amd64.deb) | `sudo apt install ./sim-ndeso_1.2.0_amd64.deb` then run `sim-ndeso` |
+| **Linux (Universal)** | [`SimNdeso-1.2.0-linux-x64.tar.gz`](https://github.com/SyubadubinStudios/Sim.Ndeso/releases/download/v1.2.0/SimNdeso-1.2.0-linux-x64.tar.gz) | Extract & run `./install.sh` (adds launcher + icon to `~/.local`) |
+| **macOS (Apple Silicon M1–M4)** | [`SimNdeso-1.2.0-osx-arm64.tar.gz`](https://github.com/SyubadubinStudios/Sim.Ndeso/releases/download/v1.2.0/SimNdeso-1.2.0-osx-arm64.tar.gz) | Extract & double-click `Install Sim Ndeso.command` (or drag `Sim Ndeso.app` to Applications) |
+| **macOS (Intel x64)** | [`SimNdeso-1.2.0-osx-x64.tar.gz`](https://github.com/SyubadubinStudios/Sim.Ndeso/releases/download/v1.2.0/SimNdeso-1.2.0-osx-x64.tar.gz) | Extract & double-click `Install Sim Ndeso.command` (or drag `Sim Ndeso.app` to Applications) |
+| **Checksums** | [`SHA256SUMS.txt`](https://github.com/SyubadubinStudios/Sim.Ndeso/releases/download/v1.2.0/SHA256SUMS.txt) | Verify download integrity via `sha256sum -c SHA256SUMS.txt` |
 
 ---
 
@@ -60,9 +60,13 @@ Self-contained installers — **no .NET runtime installation required**! Grab th
 |---|---|
 | ![Malam Jumat Kliwon](docs/images/03-malam-jumat-kliwon.png) | ![Market & RT/RW Overlay](docs/images/04-market-rtrw-overlay.png) |
 
-| English UI · Pilkades Polling & UFO Cattle Abduction | Interactive Kepala Desa Decision Modal |
+| Seamless RW 02 Farmland & 4-Direction LHD Traffic | Interactive Kepala Desa Decision Modal |
 |---|---|
-| ![Pilkades & UFO](docs/images/05-pilkades-ufo-english.png) | ![Decision Modal](docs/images/06-decision-modal.png) |
+| ![Seamless Farmland & 4-Dir Traffic](docs/images/07-farmland-traffic.png) | ![Decision Modal](docs/images/06-decision-modal.png) |
+
+| English UI · Pilkades Polling & UFO Cattle Abduction | |
+|---|---|
+| ![Pilkades & UFO](docs/images/05-pilkades-ufo-english.png) | |
 
 ---
 

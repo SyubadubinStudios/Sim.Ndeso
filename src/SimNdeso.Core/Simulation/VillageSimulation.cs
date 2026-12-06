@@ -1281,6 +1281,8 @@ public sealed class VillageSimulation
             var prof = j.Prof;
             if (Villagers.Count % 17 == 15) prof = Profession.Dukun;
 
+            float px = h.X + (float)(_rng.NextDouble() - 0.5) * 0.4f;
+            float py = h.Y + (float)(_rng.NextDouble() - 0.5) * 0.4f;
             Villagers.Add(new Villager
             {
                 Id = _nextEntityId++,
@@ -1292,10 +1294,12 @@ public sealed class VillageSimulation
                 HomeY = h.Y,
                 WorkX = j.X,
                 WorkY = j.Y,
-                PosX = h.X + (float)(_rng.NextDouble() - 0.5) * 0.4f,
-                PosY = h.Y + (float)(_rng.NextDouble() - 0.5) * 0.4f,
+                PosX = px,
+                PosY = py,
                 TargetX = j.X,
                 TargetY = j.Y,
+                FacingDir = IsoDirectionMath.FromGridDelta(j.X - px, j.Y - py),
+                IsMoving = (j.X - px) * (j.X - px) + (j.Y - py) * (j.Y - py) > 0.04f,
                 Speed = 1.35f + (float)_rng.NextDouble() * 0.7f,
                 Education = Math.Clamp(Education + _rng.Next(-15, 16), 15f, 100f),
                 Health = Math.Clamp(Health + _rng.Next(-10, 12), 25f, 100f),
@@ -1368,9 +1372,12 @@ public sealed class VillageSimulation
                 v.PosX += (dx / dist) * MathF.Min(step, dist);
                 v.PosY += (dy / dist) * MathF.Min(step, dist);
                 v.WalkPhase += dt * 7f * stateMult;
+                v.FacingDir = IsoDirectionMath.FromGridDelta(dx, dy, v.FacingDir);
+                v.IsMoving = true;
             }
             else
             {
+                v.IsMoving = false;
                 v.StateTimer -= dt;
                 if (v.StateTimer <= 0f)
                 {
@@ -1466,14 +1473,17 @@ public sealed class VillageSimulation
         if (MysticalEntities.Count >= MaxMysticalEntities) return;
         int gx = Math.Clamp((int)x, 0, MapSize - 1);
         int gy = Math.Clamp((int)y, 0, MapSize - 1);
+        float tx = Math.Clamp(x + _rng.Next(-5, 6), 2, MapSize - 3);
+        float ty = Math.Clamp(y + _rng.Next(-5, 6), 2, MapSize - 3);
         MysticalEntities.Add(new MysticalEntity
         {
             Id = _nextEntityId++,
             Type = type,
             PosX = x,
             PosY = y,
-            TargetX = Math.Clamp(x + _rng.Next(-5, 6), 2, MapSize - 3),
-            TargetY = Math.Clamp(y + _rng.Next(-5, 6), 2, MapSize - 3),
+            TargetX = tx,
+            TargetY = ty,
+            FacingDir = IsoDirectionMath.FromGridDelta(tx - x, ty - y),
             Health = 100f,
             OriginRw = GetTile(gx, gy).RwId,
             Active = true
@@ -1504,11 +1514,13 @@ public sealed class VillageSimulation
                 float spd = m.Type == MysticalCreatureType.Tuyul ? 2.4f : (m.Type == MysticalCreatureType.Leak ? 2.8f : 1.15f);
                 m.PosX += (dx / d) * spd * dt;
                 m.PosY += (dy / d) * spd * dt;
+                m.FacingDir = IsoDirectionMath.FromGridDelta(dx, dy, m.FacingDir);
             }
             else
             {
                 m.TargetX = Math.Clamp(m.PosX + _rng.Next(-6, 7), 3, MapSize - 4);
                 m.TargetY = Math.Clamp(m.PosY + _rng.Next(-6, 7), 3, MapSize - 4);
+                m.FacingDir = IsoDirectionMath.FromGridDelta(m.TargetX - m.PosX, m.TargetY - m.PosY, m.FacingDir);
             }
 
             // Countermeasures: Streetlamps & Masjid/Pesantren ward + Hansip patrols hurt ghosts!

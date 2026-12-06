@@ -72,8 +72,14 @@ public sealed class SimNdesoGame : Game
         public int TargetX, TargetY;
         public int PrevX, PrevY;
         public float Speed;
+        public byte FacingDir;
     }
-    private readonly RoadVehicle[] _vehicles = new RoadVehicle[14];
+    private readonly RoadVehicle[] _vehicles = new RoadVehicle[16];
+
+    // Zero-allocation per-diagonal depth-sort buckets for true isometric building occlusion
+    private List<int>[] _vehicleBuckets = [];
+    private List<int>[] _villagerBuckets = [];
+    private List<int>[] _ghostBuckets = [];
 
     // Pooled gliding bird flock (ref5.png overhead sky wildlife!)
     private struct SkyBird
@@ -222,6 +228,7 @@ public sealed class SimNdesoGame : Game
             v.PrevY = cy;
             v.TargetX = next.X;
             v.TargetY = next.Y;
+            v.FacingDir = IsoDirectionMath.FromGridDelta(next.X - cx, next.Y - cy, v.FacingDir);
         }
     }
 
@@ -247,6 +254,7 @@ public sealed class SimNdesoGame : Game
                 float step = v.Speed * simDt;
                 v.X += (dx / d) * MathF.Min(step, d);
                 v.Y += (dy / d) * MathF.Min(step, d);
+                v.FacingDir = IsoDirectionMath.FromGridDelta(dx, dy, v.FacingDir);
             }
         }
 
@@ -419,8 +427,12 @@ public sealed class SimNdesoGame : Game
         DrawMapBorderShadow();
 
         // Depth-sorted painter's algorithm: diagonal sum (x + y) back-to-front
+        // Interleaves vehicles, villagers & spirits per diagonal for true building occlusion!
         int size = Simulation.MapSize;
-        for (int sum = 0; sum <= (size - 1) * 2; sum++)
+        int maxSum = (size - 1) * 2;
+        PrepareDepthBuckets(maxSum);
+
+        for (int sum = 0; sum <= maxSum; sum++)
         {
             int xStart = Math.Max(0, sum - (size - 1));
             int xEnd = Math.Min(size - 1, sum);
@@ -443,6 +455,24 @@ public sealed class SimNdesoGame : Game
                     terrainTint = new Color(wave, wave, 1f, 1f);
                 }
                 Batch.Draw(terrainTex, new Vector2(worldPos.X - VillageSpriteAtlas.TileAnchorX, worldPos.Y - VillageSpriteAtlas.TileAnchorY), terrainTint);
+
+                // Subtle feathered wildflower meadow accents on open sunlit grass
+                if (!tile.HasBuilding && tile.Terrain is TerrainType.Grass or TerrainType.FertileSoil && OverlayMode == MapOverlayMode.Normal)
+                {
+                    int decoHash = Math.Abs(x * 41 + y * 29 + x * y * 3);
+                    if (decoHash % 11 == 0 && Atlas.DecoWildflowers is { } wfTex)
+                    {
+                        Batch.Draw(wfTex,
+                            new Vector2(worldPos.X - VillageSpriteAtlas.BldgAnchorX, worldPos.Y - VillageSpriteAtlas.BldgAnchorY),
+                            new Color(255, 255, 255, 220));
+                    }
+                    else if (decoHash % 31 == 5 && Atlas.DecoHibiscus is { } hbTex)
+                    {
+                        Batch.Draw(hbTex,
+                            new Vector2(worldPos.X - VillageSpriteAtlas.BldgAnchorX, worldPos.Y - VillageSpriteAtlas.BldgAnchorY),
+                            Color.White);
+                    }
+                }
 
                 // Flooded tile overlay
                 if (tile.IsFlooded)
@@ -486,6 +516,13 @@ public sealed class SimNdesoGame : Game
                 }
                 else if (tile.HasBuilding && Atlas.Buildings.TryGetValue(tile.Building, out var bTex))
                 {
+                    // Rich natural emerald + golden harvest paddy mosaic on mature Sawah tiles!
+                    if (tile.Building == BuildingType.Sawah && Atlas.SawahPanen is { } panenTex
+                        && tile.GrowthProgress >= 0.72f && Math.Abs(x * 7 + y * 13) % 3 == 0)
+                    {
+                        bTex = panenTex;
+                    }
+
                     float pop = tile.BuildAnimTimer > 0f
                         ? 1f + MathF.Sin((1f - tile.BuildAnimTimer / 0.45f) * MathF.PI) * 0.14f
                         : 1f;
@@ -505,8 +542,8 @@ public sealed class SimNdesoGame : Game
                 }
                 else if (tile.Terrain == TerrainType.Forest)
                 {
-                    // Lush dense tropical forest canopy (ref5.png woodland!)
-                    int fIdx = Math.Abs(x * 37 + y * 53) & 3;
+                    // 6 base-free tropical tree groves melting seamlessly into sunlit grass!
+                    int fIdx = Math.Abs(x * 37 + y * 53) % Atlas.ForestCanopies.Length;
                     Batch.Draw(Atlas.ForestCanopies[fIdx],
                         new Vector2(worldPos.X - VillageSpriteAtlas.BldgAnchorX, worldPos.Y - VillageSpriteAtlas.BldgAnchorY), Color.White);
                 }
@@ -517,16 +554,13 @@ public sealed class SimNdesoGame : Game
                     TryEmitBuildingLight(worldPos, tile.Building, ref lightCount, nightFactor);
                 }
             }
+
+            // 5-7. Depth-interleaved dynamic entities on diagonal `sum`:
+            //      Vehicles -> Villagers -> Supernatural spirits
+            DrawVehicleBucket(sum, minX, maxX, minY, maxY, nightFactor, ref lightCount);
+            DrawVillagerBucket(sum, minX, maxX, minY, maxY, nightFactor, ref lightCount);
+            DrawMysticalBucket(sum, ref lightCount);
         }
-
-        // 5. Cruising Village Vehicles (Angkot, Ojek, Pikap Sayur, Becak!)
-        DrawVehicles(minX, maxX, minY, maxY, nightFactor, ref lightCount);
-
-        // 6. Illustrated Animated Villagers (10 distinct Nusantara professions!)
-        DrawVillagers(minX, maxX, minY, maxY, nightFactor, ref lightCount);
-
-        // 7. High-Detail Supernatural Entities (Pocong, Kuntilanak, Genderuwo, Tuyul, Wewe Gombel, Leak!)
-        DrawMysticalEntities(ref lightCount);
 
         // 8. Rare Phenomenon UFO Saucer + Tractor Beam + Spotted Levitating Cow!
         DrawRarePhenomenon();
@@ -592,58 +626,130 @@ public sealed class SimNdesoGame : Game
         }
     }
 
-    private void DrawVehicles(float minX, float maxX, float minY, float maxY, float nightFactor, ref int lightCount)
+    private void PrepareDepthBuckets(int maxSum)
     {
+        int needed = maxSum + 1;
+        if (_vehicleBuckets.Length != needed)
+        {
+            _vehicleBuckets = new List<int>[needed];
+            _villagerBuckets = new List<int>[needed];
+            _ghostBuckets = new List<int>[needed];
+            for (int i = 0; i < needed; i++)
+            {
+                _vehicleBuckets[i] = new List<int>(4);
+                _villagerBuckets[i] = new List<int>(6);
+                _ghostBuckets[i] = new List<int>(2);
+            }
+        }
+        else
+        {
+            for (int i = 0; i < needed; i++)
+            {
+                _vehicleBuckets[i].Clear();
+                _villagerBuckets[i].Clear();
+                _ghostBuckets[i].Clear();
+            }
+        }
+
         for (int i = 0; i < _vehicles.Length; i++)
         {
+            if (!_vehicles[i].Active) continue;
+            int b = Math.Clamp((int)MathF.Floor(_vehicles[i].X + _vehicles[i].Y + 0.55f), 0, maxSum);
+            _vehicleBuckets[b].Add(i);
+        }
+
+        var villagers = Simulation.Villagers;
+        for (int i = 0; i < villagers.Count; i++)
+        {
+            var v = villagers[i];
+            int b = Math.Clamp((int)MathF.Floor(v.PosX + v.PosY + 0.55f), 0, maxSum);
+            _villagerBuckets[b].Add(i);
+        }
+
+        var spirits = Simulation.MysticalEntities;
+        for (int i = 0; i < spirits.Count; i++)
+        {
+            var m = spirits[i];
+            if (!m.Active) continue;
+            int b = Math.Clamp((int)MathF.Floor(m.PosX + m.PosY + 0.55f), 0, maxSum);
+            _ghostBuckets[b].Add(i);
+        }
+    }
+
+    private void DrawVehicleBucket(int sum, float minX, float maxX, float minY, float maxY, float nightFactor, ref int lightCount)
+    {
+        var bucket = _vehicleBuckets[sum];
+        for (int idx = 0; idx < bucket.Count; idx++)
+        {
+            int i = bucket[idx];
             ref readonly var v = ref _vehicles[i];
-            if (!v.Active) continue;
             int gx = Math.Clamp((int)MathF.Round(v.X), 0, Simulation.MapSize - 1);
             int gy = Math.Clamp((int)MathF.Round(v.Y), 0, Simulation.MapSize - 1);
             float elev = Simulation.GetTile(gx, gy).Elevation;
             Vector2 p = IsoMath.GridToWorld(v.X, v.Y, elev);
             if (p.X < minX || p.X > maxX || p.Y < minY || p.Y > maxY) continue;
 
-            float bounce = MathF.Abs(MathF.Sin(_animClock * 14f + i)) * 1.2f;
-            int dirIdx = (v.TargetX - v.PrevX) + (v.TargetY - v.PrevY) < 0 ? 1 : 0;
-            var tex = Entities.Vehicles[v.Kind][dirIdx];
+            // Indonesian Left-Hand Traffic (LHD) lane offset so opposing vehicles never collide!
+            Vector2 laneOffset = v.FacingDir switch
+            {
+                IsoDirectionMath.SE => new Vector2(5.0f, -2.5f),
+                IsoDirectionMath.NW => new Vector2(-5.0f, 2.5f),
+                IsoDirectionMath.SW => new Vector2(5.0f, 2.5f),
+                _ => new Vector2(-5.0f, -2.5f)
+            };
+            p += laneOffset;
+
+            float bounce = MathF.Abs(MathF.Sin(_animClock * (11f + v.Speed * 2f) + i * 1.7f)) * 1.25f;
+            var tex = Entities.GetVehicleDir(v.Kind, v.FacingDir);
             Batch.Draw(tex, new Vector2(p.X - EntitySpriteAtlas.VehAnchorX, p.Y - EntitySpriteAtlas.VehAnchorY - bounce), Color.White);
 
             if (nightFactor > 0.35f && lightCount < _pointLightPool.Length)
             {
+                Vector2 headlightOffset = v.FacingDir switch
+                {
+                    IsoDirectionMath.SE => new Vector2(18f, 6f),
+                    IsoDirectionMath.SW => new Vector2(-18f, 6f),
+                    IsoDirectionMath.NW => new Vector2(-16f, -12f),
+                    _ => new Vector2(16f, -12f)
+                };
                 var l = _pointLightPool[lightCount++];
-                l.Position = p + new Vector2(0, -8);
+                l.Position = p + headlightOffset;
                 l.Color = new Color(255, 236, 166);
-                l.Radius = 72f;
-                l.Intensity = 0.45f * nightFactor;
+                l.Radius = 74f;
+                l.Intensity = 0.48f * nightFactor;
                 l.Flicker = 0.02f;
                 _lighting.Lights.Add(l);
             }
         }
     }
 
-    private void DrawVillagers(float minX, float maxX, float minY, float maxY, float nightFactor, ref int lightCount)
+    private void DrawVillagerBucket(int sum, float minX, float maxX, float minY, float maxY, float nightFactor, ref int lightCount)
     {
+        var bucket = _villagerBuckets[sum];
         var list = Simulation.Villagers;
-        for (int i = 0; i < list.Count; i++)
+        for (int idx = 0; idx < bucket.Count; idx++)
         {
-            var v = list[i];
-            int gx = Math.Clamp((int)v.PosX, 0, Simulation.MapSize - 1);
-            int gy = Math.Clamp((int)v.PosY, 0, Simulation.MapSize - 1);
+            var v = list[bucket[idx]];
+            int gx = Math.Clamp((int)MathF.Round(v.PosX), 0, Simulation.MapSize - 1);
+            int gy = Math.Clamp((int)MathF.Round(v.PosY), 0, Simulation.MapSize - 1);
             float elev = Simulation.GetTile(gx, gy).Elevation;
             Vector2 p = IsoMath.GridToWorld(v.PosX, v.PosY, elev);
 
             if (p.X < minX || p.X > maxX || p.Y < minY || p.Y > maxY) continue;
 
-            float bob = MathF.Abs(MathF.Sin(v.WalkPhase)) * 3.4f;
-            int facing = (v.TargetX - v.PosX) - (v.TargetY - v.PosY) < 0 ? 1 : 0;
-            var tex = Entities.Villagers[v.Profession][facing];
-            // Soft contact shadow under walking character
-            Batch.FillCircle(p + new Vector2(0, 1f), 7f, new Color(20, 32, 22, 62));
-            Batch.Draw(tex, new Vector2(p.X - EntitySpriteAtlas.CharAnchorX, p.Y - EntitySpriteAtlas.CharAnchorY - bob), Color.White);
+            byte dir = v.IsMoving
+                ? IsoDirectionMath.FromGridDelta(v.TargetX - v.PosX, v.TargetY - v.PosY, v.FacingDir)
+                : v.FacingDir;
+            // True 4-frame keyframe stride synced with WalkPhase (calm standing pose frame 1 when idle)
+            int frame = v.IsMoving ? ((int)MathF.Floor(v.WalkPhase * 1.15f) & 3) : 1;
+            float strideBob = v.IsMoving ? ((frame & 1) == 0 ? 1.1f : 0f) : 0f;
+
+            var tex = Entities.GetVillagerFrame(v.Profession, dir, frame);
+            Batch.FillCircle(p + new Vector2(0, 1f), 6.5f, new Color(20, 34, 22, 62));
+            Batch.Draw(tex, new Vector2(p.X - EntitySpriteAtlas.CharAnchorX, p.Y - EntitySpriteAtlas.CharAnchorY - strideBob), Color.White);
 
             if (v.State == VillagerState.Celebrating)
-                Batch.FillCircle(p + new Vector2(0, -44f - bob), 3f, new Color(242, 72, 72));
+                Batch.FillCircle(p + new Vector2(0, -48f - strideBob), 3f, new Color(242, 72, 72));
 
             if ((v.Profession == Profession.Hansip || v.State == VillagerState.Ronda) && nightFactor > 0.25f && lightCount < _pointLightPool.Length)
             {
@@ -658,14 +764,14 @@ public sealed class SimNdesoGame : Game
         }
     }
 
-    private void DrawMysticalEntities(ref int lightCount)
+    private void DrawMysticalBucket(int sum, ref int lightCount)
     {
-        for (int i = 0; i < Simulation.MysticalEntities.Count; i++)
+        var bucket = _ghostBuckets[sum];
+        for (int idx = 0; idx < bucket.Count; idx++)
         {
-            var m = Simulation.MysticalEntities[i];
-            if (!m.Active) continue;
-            int gx = Math.Clamp((int)m.PosX, 0, Simulation.MapSize - 1);
-            int gy = Math.Clamp((int)m.PosY, 0, Simulation.MapSize - 1);
+            var m = Simulation.MysticalEntities[bucket[idx]];
+            int gx = Math.Clamp((int)MathF.Round(m.PosX), 0, Simulation.MapSize - 1);
+            int gy = Math.Clamp((int)MathF.Round(m.PosY), 0, Simulation.MapSize - 1);
             float elev = Simulation.GetTile(gx, gy).Elevation;
             Vector2 p = IsoMath.GridToWorld(m.PosX, m.PosY, elev);
 
@@ -680,21 +786,51 @@ public sealed class SimNdesoGame : Game
                 _ => new(88, 242, 202)
             };
 
-            float hopOrFloat = m.Type == MysticalCreatureType.Pocong
-                ? MathF.Abs(MathF.Sin(m.AnimPhase)) * 20f
-                : 8f + MathF.Sin(m.AnimPhase) * 6f;
+            byte dir = IsoDirectionMath.FromGridDelta(m.TargetX - m.PosX, m.TargetY - m.PosY, m.FacingDir);
+            int frame;
+            float hopOrFloat;
+            switch (m.Type)
+            {
+                case MysticalCreatureType.Pocong:
+                    // Sync exact 4-frame crouch -> launch -> midair apex -> land cycle!
+                    float cyc = (m.AnimPhase * 0.58f) % 4f;
+                    frame = (int)cyc & 3;
+                    float sub = cyc - MathF.Floor(cyc);
+                    hopOrFloat = frame switch
+                    {
+                        0 => sub * 3f,
+                        1 => 5f + sub * 11f,
+                        2 => 16f + MathF.Sin(sub * MathF.PI) * 5f,
+                        _ => (1f - sub) * 7f
+                    };
+                    break;
 
-            int facing = (m.TargetX - m.PosX) - (m.TargetY - m.PosY) < 0 ? 1 : 0;
-            var tex = Entities.Ghosts[m.Type][facing];
-            Batch.FillCircle(p + new Vector2(0, 2f), 10f, new Color(18, 48, 42, 72));
+                case MysticalCreatureType.Tuyul:
+                    frame = (int)MathF.Floor(m.AnimPhase * 2.1f) & 3;
+                    hopOrFloat = (frame is 1 or 3) ? 2.5f : 0f;
+                    break;
+
+                case MysticalCreatureType.Genderuwo:
+                    frame = (int)MathF.Floor(m.AnimPhase * 1.25f) & 3;
+                    hopOrFloat = (frame is 1 or 3) ? 1.2f : 0f;
+                    break;
+
+                default: // Kuntilanak, WeweGombel, Leak glide & hover!
+                    frame = (int)MathF.Floor(m.AnimPhase * 1.4f) & 3;
+                    hopOrFloat = 8f + MathF.Sin(m.AnimPhase) * 5.5f;
+                    break;
+            }
+
+            var tex = Entities.GetGhostFrame(m.Type, dir, frame);
+            Batch.FillCircle(p + new Vector2(0, 2f), 9.5f, new Color(18, 48, 42, 72));
             Batch.Draw(tex, new Vector2(p.X - EntitySpriteAtlas.GhostAnchorX, p.Y - EntitySpriteAtlas.GhostAnchorY - hopOrFloat), Color.White);
 
             // Health/banish bar above spirit when weakened
             if (m.Health < 98f)
             {
                 float pct = Math.Clamp(m.Health / 100f, 0f, 1f);
-                Batch.FillRect(new Rect(p.X - 16, p.Y - 62 - hopOrFloat, 32, 5), new Color(18, 22, 24, 210));
-                Batch.FillRect(new Rect(p.X - 16, p.Y - 62 - hopOrFloat, 32 * pct, 5), auraColor);
+                Batch.FillRect(new Rect(p.X - 16, p.Y - 64 - hopOrFloat, 32, 5), new Color(18, 22, 24, 210));
+                Batch.FillRect(new Rect(p.X - 16, p.Y - 64 - hopOrFloat, 32 * pct, 5), auraColor);
             }
 
             if (lightCount < _pointLightPool.Length)
